@@ -5,7 +5,7 @@ import Link from "next/link";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { FeaturedPkBattles } from "@/components/market/FeaturedPkBattles";
 import { StreamGrid } from "@/components/market/StreamGrid";
-import { Loader2, X, Globe, Users, Play } from "lucide-react";
+import { Loader2, X, Globe, Users, Play, AlertCircle, RefreshCw } from "lucide-react";
 import {
   buildApiFilterParams,
   clientFilterModel,
@@ -31,7 +31,10 @@ export default function Home({ searchParams }: HomeProps) {
   const [liveStreams, setLiveStreams] = React.useState<any[]>([]);
   const [globalModels, setGlobalModels] = React.useState<StripcashModel[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [globalLoading, setGlobalLoading] = React.useState(false);
+  const [globalLoading, setGlobalLoading] = React.useState(true);
+  const [globalError, setGlobalError] = React.useState<string | null>(null);
+  const [globalDiagnostic, setGlobalDiagnostic] = React.useState<string | null>(null);
+  const [feedRetry, setFeedRetry] = React.useState(0);
 
   const [feedSource, setFeedSource] = React.useState<"community" | "global">("global");
   const [activePlayerModel, setActivePlayerModel] = React.useState<StripcashModel | null>(null);
@@ -51,34 +54,59 @@ export default function Home({ searchParams }: HomeProps) {
     });
   }, [searchParams]);
 
-  // Fetch Stripcash models via our server-side API route (keeps API key server-side, avoids CORS)
+  // The same-origin route keeps Stripcash credentials server-side and avoids browser CORS.
   React.useEffect(() => {
+    const controller = new AbortController();
     async function fetchStripcashModels() {
       setGlobalLoading(true);
+      setGlobalError(null);
+      setGlobalDiagnostic(null);
       try {
         const apiParams = buildApiFilterParams(activeFilter);
         const query = new URLSearchParams({ limit: "24", ...apiParams });
-        const res = await fetch(`/api/models?${query.toString()}`);
-        if (!res.ok) throw new Error(`API returned ${res.status}`);
-        const data = await res.json();
-        const models: StripcashModel[] = extractModelsArray(data) as StripcashModel[];
-        const filtered = Array.isArray(models)
-          ? models.filter((m) => clientFilterModel(m, activeFilter))
-          : [];
-        setGlobalModels(filtered.length > 0 ? filtered : models);
+        const res = await fetch(`/api/models?${query.toString()}`, { signal: controller.signal });
+        const data: unknown = await res.json().catch(() => ({}));
+        const payload = data && typeof data === "object" ? data as Record<string, unknown> : {};
+        const models = extractModelsArray(payload);
+        if (!res.ok) {
+          const errorMessage = typeof payload.error === "string" ? payload.error : `Feed request failed (HTTP ${res.status})`;
+          setGlobalModels([]);
+          setGlobalError(errorMessage);
+          setGlobalDiagnostic(typeof payload.diagnostic === "string" ? payload.diagnostic : `HTTP ${res.status}`);
+          return;
+        }
+
+        const filtered = models.filter((model) => clientFilterModel(model, activeFilter));
+        setGlobalModels(filtered);
+        setGlobalDiagnostic(
+          filtered.length === 0
+            ? models.length > 0
+              ? `No models matched the selected filters (${models.length} returned before local filtering).`
+              : typeof payload.diagnostic === "string"
+                ? payload.diagnostic
+                : "Empty response: no matching models were returned."
+            : null
+        );
       } catch (err) {
-        console.error("Failed to fetch Stripcash models:", err);
+        if (controller.signal.aborted) return;
         setGlobalModels([]);
+        setGlobalError(err instanceof Error ? err.message : "Could not load the Stripcash models feed.");
+        setGlobalDiagnostic("Network error while contacting the same-origin feed proxy.");
       } finally {
-        setGlobalLoading(false);
+        if (!controller.signal.aborted) setGlobalLoading(false);
       }
     }
 
     fetchStripcashModels();
-  }, [activeFilter]);
+    return () => controller.abort();
+  }, [activeFilter, feedRetry]);
 
   const fetchLiveStreams = React.useCallback(async () => {
-    if (!supabase) return;
+    if (!supabase) {
+      setLiveStreams([]);
+      setLoading(false);
+      return;
+    }
 
     let query = supabase
       .from("program_schedule")
@@ -262,23 +290,26 @@ export default function Home({ searchParams }: HomeProps) {
           ) : globalModels.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {globalModels.map((model: StripcashModel, idx: number) => {
-                const modelUsername = model.username || model.displayName || model.name;
+                const modelUsername = model.username || model.displayName || model.name || "Live model";
                 const modelPreview = model.previewUrl || model.avatar || model.imageUrl || model.thumbnailUrl;
+                const modelTags = Array.isArray(model.tags) ? model.tags.slice(0, 2) : [];
 
                 return (
-                  <div key={model.id || idx} className="bg-neutral-900 rounded-xl overflow-hidden border border-purple-500/20 flex flex-col">
+                  <div key={model.id || `${modelUsername}-${idx}`} className="bg-neutral-900 rounded-xl overflow-hidden border border-purple-500/20 flex flex-col">
                     <div className="relative aspect-video bg-neutral-950 flex items-center justify-center overflow-hidden group">
                       {modelPreview ? (
-                        <img src={modelPreview} alt={modelUsername} className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                        <img src={modelPreview} alt={`${modelUsername} live preview`} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
                       ) : (
                         <span className="text-xs text-neutral-600">No Preview</span>
                       )}
                       <span className="absolute top-2 left-2 bg-red-600 text-xs px-2 py-0.5 rounded font-bold text-white animate-pulse">
-                        LIVE
+                        {model.isLive === false ? "OFFLINE" : "LIVE"}
                       </span>
                       <button
+                        type="button"
+                        aria-label={`Watch ${modelUsername}`}
                         onClick={() => setActivePlayerModel(model)}
-                        className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2 text-white font-bold text-xs uppercase tracking-wider"
+                        className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition flex items-center justify-center gap-2 text-white font-bold text-xs uppercase tracking-wider"
                       >
                         <Play className="h-8 w-8 p-2 rounded-full bg-purple-600 text-white fill-white shadow-lg" />
                       </button>
@@ -287,10 +318,19 @@ export default function Home({ searchParams }: HomeProps) {
                       <div>
                         <h4 className="text-white font-semibold">{modelUsername}</h4>
                         <p className="text-xs text-neutral-400 truncate">{model.subject || "Interactive Live Stream"}</p>
+                        {(model.resolution || model.isHd || model.isMobile || modelTags.length > 0) && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {model.resolution && <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] uppercase text-neutral-400">{model.resolution}</span>}
+                            {!model.resolution && model.isHd && <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] uppercase text-neutral-400">HD</span>}
+                            {model.isMobile && <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] uppercase text-neutral-400">Mobile</span>}
+                            {modelTags.map((tag) => <span key={tag} className="max-w-full truncate rounded bg-white/5 px-2 py-0.5 text-[10px] text-neutral-400">{tag}</span>)}
+                          </div>
+                        )}
                       </div>
                       <div className="flex justify-between items-center mt-3 pt-2 border-t border-white/5 text-xs text-neutral-500">
-                        <span>👁 {model.viewersCount || model.usersCount || 0}</span>
+                        <span aria-label={`${model.viewersCount ?? model.usersCount ?? 0} viewers`}>👁 {model.viewersCount ?? model.usersCount ?? 0}</span>
                         <button
+                          type="button"
                           onClick={() => setActivePlayerModel(model)}
                           className="bg-purple-600 hover:bg-purple-500 text-white px-3 py-1 rounded-lg font-medium transition flex items-center gap-1"
                         >
@@ -303,24 +343,51 @@ export default function Home({ searchParams }: HomeProps) {
               })}
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-white/[0.08] bg-neutral-900/20 py-16 text-center">
+            <div className="rounded-2xl border border-dashed border-white/[0.08] bg-neutral-900/20 py-16 px-4 text-center" role="status" aria-live="polite">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-neutral-800">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-neutral-600" />
+                {globalError ? <AlertCircle className="h-5 w-5 text-amber-400" /> : <span className="h-2 w-2 animate-pulse rounded-full bg-neutral-600" />}
               </div>
-              <p className="text-sm font-bold uppercase tracking-widest text-neutral-500">
-                {hasActiveFilter
-                  ? `No models currently online in ${filterValue || category}`
-                  : "No active Stripcash models available"}
+              <p className="text-sm font-bold uppercase tracking-widest text-neutral-300">
+                {globalError
+                  ? "Stripcash feed could not load"
+                  : hasActiveFilter
+                    ? `No models currently online in ${filterValue || category}`
+                    : "No active Stripcash models available"}
               </p>
-              {hasActiveFilter && (
-                <Link
-                  href="/"
-                  className="mt-4 inline-flex items-center gap-1 rounded-full bg-white/5 px-4 py-1.5 text-xs font-semibold text-neutral-300 transition-colors hover:bg-white/10 hover:text-white"
-                >
-                  <X className="h-3 w-3" />
-                  Clear filter
-                </Link>
+              <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-neutral-500">
+                {globalError
+                  ? globalError.includes("STRIPCASH_USER_ID")
+                    ? "Set STRIPCASH_USER_ID in Vercel Settings → Environment Variables for this project and deployment environment, then redeploy. Keep it server-side; NEXT_PUBLIC_ is not required."
+                    : "Check the feed status below, then retry. If this continues, verify the Stripcash API configuration and selected endpoint."
+                  : hasActiveFilter
+                    ? "The current filters may be too strict. Clear them to check the full live feed."
+                    : "No matching rooms were returned. Confirm your Stripcash userId and check again shortly."}
+              </p>
+              {globalDiagnostic && (
+                <p className="mx-auto mt-2 max-w-xl break-words font-mono text-[11px] text-neutral-600">
+                  Feed status: {globalDiagnostic}
+                </p>
               )}
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setFeedRetry((attempt) => attempt + 1)}
+                  disabled={globalLoading}
+                  className="inline-flex items-center gap-2 rounded-lg bg-purple-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-purple-500 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry feed
+                </button>
+                {hasActiveFilter && (
+                  <Link
+                    href="/"
+                    className="inline-flex items-center gap-1 rounded-full bg-white/5 px-4 py-2 text-xs font-semibold text-neutral-300 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                    Clear filter
+                  </Link>
+                )}
+              </div>
             </div>
           )}
         </section>

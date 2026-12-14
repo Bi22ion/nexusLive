@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { getPublicEnvSafe } from '@/lib/env'
 
 export async function middleware(request: NextRequest) {
   // 1. Create an initial response
@@ -9,10 +10,20 @@ export async function middleware(request: NextRequest) {
     },
   })
 
+  // Public routes remain available when preview env values have not loaded yet.
+  // Protected studio access fails closed until Supabase can verify the session.
+  const publicEnv = getPublicEnvSafe()
+  if (!publicEnv) {
+    if (request.nextUrl.pathname.startsWith('/studio')) {
+      return NextResponse.redirect(new URL('/', request.url))
+    }
+    return response
+  }
+
   // 2. Initialize Supabase Client
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    publicEnv.NEXT_PUBLIC_SUPABASE_URL,
+    publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
       cookies: {
         get(name: string) {

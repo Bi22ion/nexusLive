@@ -34,6 +34,9 @@ export interface StripcashModel {
   gender?: string | null;
   country?: string | null;
   status?: string | null;
+  isLive?: boolean;
+  resolution?: string;
+  [key: string]: unknown;
 }
 
 export function mapAgeToRange(value: string): [number, number] | null {
