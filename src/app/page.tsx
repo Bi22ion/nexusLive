@@ -102,7 +102,11 @@ export default function Home({ searchParams }: HomeProps) {
   }, [activeFilter, feedRetry]);
 
   const fetchLiveStreams = React.useCallback(async () => {
-    if (!supabase) return;
+    if (!supabase) {
+      setLiveStreams([]);
+      setLoading(false);
+      return;
+    }
 
     let query = supabase
       .from("program_schedule")
