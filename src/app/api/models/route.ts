@@ -4,6 +4,7 @@ const STRIPCASH_API_BASE =
   process.env.STRIPCASH_API_BASE || "https://go.whitetrafra.com/api";
 const STRIPCASH_API_KEY = process.env.STRIPCASH_API_KEY;
 const STRIPCASH_DOMAIN = process.env.STRIPCASH_DOMAIN;
+const STRIPCASH_MODELS_PATH = process.env.STRIPCASH_MODELS_PATH === "models" ? "models" : "models/online";
 const FILTER_KEYS = [
   "tag",
   "limit",
@@ -61,7 +62,7 @@ export async function GET(req: NextRequest) {
     }
 
     const base = STRIPCASH_API_BASE.replace(/\/+$/, "");
-    const upstreamUrl = `${base}/models/online?${params.toString()}`;
+    const upstreamUrl = `${base}/${STRIPCASH_MODELS_PATH}?${params.toString()}`;
     const headers: Record<string, string> = { Accept: "application/json" };
     if (STRIPCASH_API_KEY) {
       headers.Authorization = `Bearer ${STRIPCASH_API_KEY}`;

@@ -314,9 +314,11 @@ export default function Home({ searchParams }: HomeProps) {
                       <div>
                         <h4 className="text-white font-semibold">{modelUsername}</h4>
                         <p className="text-xs text-neutral-400 truncate">{model.subject || "Interactive Live Stream"}</p>
-                        {(model.resolution || modelTags.length > 0) && (
+                        {(model.resolution || model.isHd || model.isMobile || modelTags.length > 0) && (
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             {model.resolution && <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] uppercase text-neutral-400">{model.resolution}</span>}
+                            {!model.resolution && model.isHd && <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] uppercase text-neutral-400">HD</span>}
+                            {model.isMobile && <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] uppercase text-neutral-400">Mobile</span>}
                             {modelTags.map((tag) => <span key={tag} className="max-w-full truncate rounded bg-white/5 px-2 py-0.5 text-[10px] text-neutral-400">{tag}</span>)}
                           </div>
                         )}
@@ -351,8 +353,8 @@ export default function Home({ searchParams }: HomeProps) {
               <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-neutral-500">
                 {globalError
                   ? globalError.includes("STRIPCASH_USER_ID")
-                    ? "Set STRIPCASH_USER_ID in your Vercel project’s Settings → Environment Variables, then redeploy."
-                    : "Check the feed status below, then retry. If this continues, verify your Stripcash API configuration."
+                    ? "Set STRIPCASH_USER_ID in Vercel Settings → Environment Variables for this project and deployment environment, then redeploy. Keep it server-side; NEXT_PUBLIC_ is not required."
+                    : "Check the feed status below, then retry. If this continues, verify the Stripcash API configuration and selected endpoint."
                   : hasActiveFilter
                     ? "The current filters may be too strict. Clear them to check the full live feed."
                     : "No matching rooms were returned. Confirm your Stripcash userId and check again shortly."}

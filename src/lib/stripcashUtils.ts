@@ -42,16 +42,24 @@ function asTags(value: unknown): string[] | undefined {
 
 export function normalizeStripcashModel(value: unknown): StripcashModel | null {
   const raw = recordOf(value);
-  const username = asText(firstValue(raw, ["username", "login", "modelUsername", "nickname", "name", "displayName"]));
+  const username = asText(firstValue(raw, ["username", "login", "modelUsername", "model_username", "nickname", "name", "displayName", "display_name", "handle"]));
   if (!username) return null;
 
-  const previewUrl = asText(firstValue(raw, ["previewUrl", "preview_url", "preview", "thumbnailUrl", "thumbnail_url", "thumbnail", "imageUrl", "image_url", "avatar", "avatarUrl", "snapshot"]));
-  const roomUrl = asText(firstValue(raw, ["affiliateUrl", "affiliate_url", "roomUrl", "room_url", "room", "url", "link", "profileUrl"]));
-  const liveValue = firstValue(raw, ["isLive", "is_live", "live", "status", "online"]);
+  const previewUrl = asText(firstValue(raw, ["previewUrl", "preview_url", "preview", "previewImage", "preview_image", "thumbnailUrl", "thumbnail_url", "thumbnail", "imageUrl", "image_url", "image", "avatar", "avatarUrl", "avatar_url", "snapshot"]));
+  const roomUrl = asText(firstValue(raw, ["affiliateUrl", "affiliate_url", "roomUrl", "room_url", "room", "roomLink", "room_link", "url", "link", "profileUrl", "profile_url"]));
+  const liveValue = firstValue(raw, ["isLive", "is_live", "live", "status", "online", "isOnline", "is_online"]);
   const status = asText(liveValue);
-  const tags = asTags(firstValue(raw, ["tags", "tagList", "tag_list", "labels"]));
-  const resolution = asText(firstValue(raw, ["resolution", "quality", "videoQuality", "video_quality"]));
-  const id = firstValue(raw, ["id", "modelId", "model_id", "username", "login"]);
+  const normalizedStatus = status?.toLowerCase();
+  const liveFromStatus = normalizedStatus
+    ? ["live", "online", "1", "true", "yes", "public"].includes(normalizedStatus)
+      ? true
+      : ["offline", "off", "0", "false", "no", "private"].includes(normalizedStatus)
+        ? false
+        : undefined
+    : undefined;
+  const tags = asTags(firstValue(raw, ["tags", "tagList", "tag_list", "labels", "categories"]));
+  const resolution = asText(firstValue(raw, ["resolution", "quality", "videoQuality", "video_quality", "hd"]));
+  const id = firstValue(raw, ["id", "modelId", "model_id", "userId", "user_id", "username", "login"]);
 
   return {
     ...raw,
@@ -59,27 +67,27 @@ export function normalizeStripcashModel(value: unknown): StripcashModel | null {
     username,
     displayName: asText(firstValue(raw, ["displayName", "display_name", "name", "nickname"])) || username,
     name: asText(raw.name) || username,
-    subject: asText(firstValue(raw, ["subject", "statusText", "status_text", "description", "headline"])),
+    subject: asText(firstValue(raw, ["subject", "statusText", "status_text", "description", "headline", "title", "topic"])),
     previewUrl,
     thumbnailUrl: previewUrl,
     avatar: asText(firstValue(raw, ["avatar", "avatarUrl", "avatar_url"])) || previewUrl,
-    imageUrl: asText(firstValue(raw, ["imageUrl", "image_url"])) || previewUrl,
+    imageUrl: asText(firstValue(raw, ["imageUrl", "image_url", "image"])) || previewUrl,
     roomUrl,
-    affiliateUrl: asText(firstValue(raw, ["affiliateUrl", "affiliate_url"])),
+    affiliateUrl: asText(firstValue(raw, ["affiliateUrl", "affiliate_url", "affiliateLink", "affiliate_link"])),
     streamUrl: asText(firstValue(raw, ["streamUrl", "stream_url", "hlsUrl", "hls_url", "hls", "m3u8"])),
     hlsUrl: asText(firstValue(raw, ["hlsUrl", "hls_url", "hls", "m3u8", "streamUrl", "stream_url"])),
-    viewersCount: asCount(firstValue(raw, ["viewersCount", "viewers_count", "viewerCount", "viewer_count", "usersCount", "users_count", "viewers"])),
-    usersCount: asCount(firstValue(raw, ["usersCount", "users_count", "viewersCount", "viewers_count", "viewers"])),
+    viewersCount: asCount(firstValue(raw, ["viewersCount", "viewers_count", "viewerCount", "viewer_count", "usersCount", "users_count", "viewers", "numViewers", "num_viewers"])),
+    usersCount: asCount(firstValue(raw, ["usersCount", "users_count", "viewersCount", "viewers_count", "viewers", "numViewers", "num_viewers"])),
     tags,
     resolution,
-    isLive: asBoolean(liveValue),
-    isVr: asBoolean(firstValue(raw, ["isVr", "is_vr", "vr"])),
-    isMobile: asBoolean(firstValue(raw, ["isMobile", "is_mobile", "mobile"])),
+    isLive: asBoolean(liveValue) ?? liveFromStatus ?? true,
+    isVr: asBoolean(firstValue(raw, ["isVr", "is_vr", "vr"])) ?? tags?.some((tag) => tag.toLowerCase() === "vr"),
+    isMobile: asBoolean(firstValue(raw, ["isMobile", "is_mobile", "mobile", "broadcastMobile", "broadcast_mobile"])),
     isLovense: asBoolean(firstValue(raw, ["isLovense", "is_lovense", "lovense"])),
     isNew: asBoolean(firstValue(raw, ["isNew", "is_new", "new"])),
-    isHd: asBoolean(firstValue(raw, ["isHd", "is_hd", "broadcastHD", "broadcast_hd"])) || Boolean(resolution?.toLowerCase().includes("hd")),
+    isHd: asBoolean(firstValue(raw, ["isHd", "is_hd", "broadcastHD", "broadcast_hd"])) ?? Boolean(resolution?.toLowerCase().includes("hd")),
     gender: asText(raw.gender),
-    country: asText(raw.country),
+    country: asText(firstValue(raw, ["country", "countryCode", "country_code"])),
     status,
   } as StripcashModel;
 }
