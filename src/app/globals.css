@@ -1,8 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0a0a0a;
+  --background: #070409;
   --foreground: #fafafa;
+  --velvet: #100814;
+  --card: #170c1d;
+  --champagne: #f59e0b;
 }
 
 @theme inline {
@@ -16,4 +19,17 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+@keyframes velvet-drift {
+  0% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1.12);
+  }
+}
+
+.stage-drift {
+  animation: velvet-drift 9s ease-in-out infinite alternate;
 }

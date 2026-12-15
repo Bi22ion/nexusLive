@@ -1,9 +1,12 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import Hls from "hls.js";
-import { Play, ExternalLink, Radio, X, AlertCircle, Loader2 } from "lucide-react";
+import { ExternalLink, Gem, Heart, Radio, X, Loader2, Play } from "lucide-react";
 import type { StripcashModel } from "@/lib/modelFilters";
+import { previewFor } from "@/lib/stripcashUtils";
+import { useLiveFavorites } from "@/components/live/LiveFavorites";
 
 interface StripcashModelPlayerProps {
   model: StripcashModel;
@@ -18,7 +21,7 @@ function isHlsUrl(url: string): boolean {
 }
 
 function isDirectVideoUrl(url: string): boolean {
-  const lower = url.toLowerCase();
+  const lower = url.toLowerCase().split("?")[0];
   return (
     lower.endsWith(".mp4") ||
     lower.endsWith(".webm") ||
@@ -35,50 +38,61 @@ function isFrameBlockedUrl(url: string): boolean {
     lower.includes("whitetrafsa") ||
     lower.includes("crakrevenue") ||
     lower.includes("frtayb") ||
-    lower.includes("go.") ||
-    (lower.startsWith("http") && !isDirectVideoUrl(lower))
+    lower.includes("chaturbate") ||
+    lower.includes("bongacams") ||
+    lower.includes("livejasmin")
   );
 }
 
-export function StripcashModelPlayer({
-  model,
-  affiliateUrl,
-  onClose,
-}: StripcashModelPlayerProps) {
+function isEmbeddable(url: string): boolean {
+  if (!url || isDirectVideoUrl(url) || isFrameBlockedUrl(url)) return false;
+  const lower = url.toLowerCase();
+  return lower.includes("/embed") || lower.includes("player");
+}
+
+export function StripcashModelPlayer({ model, affiliateUrl, onClose }: StripcashModelPlayerProps) {
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const hlsRef = React.useRef<Hls | null>(null);
   const activeRef = React.useRef(true);
   const [state, setState] = React.useState<PlayerState>("connecting");
+  const favorites = useLiveFavorites();
 
   const modelUsername = model.username || model.displayName || model.name || "Model";
-  const streamUrl = model.hlsUrl || model.streamUrl || "";
+  const preview = previewFor(model);
+  const streamUrl = model.hlsUrl || (model.streamUrl && isDirectVideoUrl(model.streamUrl) ? model.streamUrl : "");
+  const embedUrl = model.embedUrl && isEmbeddable(model.embedUrl) ? model.embedUrl : "";
+  const tags = (model.tags ?? []).slice(0, 6);
+  const favorited = favorites.has(modelUsername);
 
-  // Determine the kind of URL we have
-  const urlKind = React.useMemo(() => {
-    if (!streamUrl) return "none" as const;
-    if (isFrameBlockedUrl(streamUrl)) return "external" as const;
-    if (isDirectVideoUrl(streamUrl)) return "video" as const;
-    return "external" as const;
-  }, [streamUrl]);
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   React.useEffect(() => {
     activeRef.current = true;
 
-    if (urlKind === "external" || urlKind === "none") {
-      setState("external");
+    if (!streamUrl) {
+      setState(embedUrl ? "live" : "external");
       return;
     }
 
     setState("connecting");
     const video = videoRef.current;
-    if (!video || !streamUrl) {
+    if (!video) {
       setState("external");
       return;
     }
 
-    // Cleanup any previous HLS instance
     if (hlsRef.current) {
-      try { hlsRef.current.destroy(); } catch { /* noop */ }
+      try {
+        hlsRef.current.destroy();
+      } catch {
+        /* ignore */
+      }
       hlsRef.current = null;
     }
 
@@ -88,12 +102,10 @@ export function StripcashModelPlayer({
         hlsRef.current = hls;
         hls.loadSource(streamUrl);
         hls.attachMedia(video);
-
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (!activeRef.current) return;
           video.play().then(() => setState("live")).catch(() => setState("live"));
         });
-
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (!activeRef.current || !data.fatal) return;
           setState("error");
@@ -109,43 +121,55 @@ export function StripcashModelPlayer({
       video.play().then(() => setState("live")).catch(() => setState("live"));
     }
 
-    const onError = () => { if (activeRef.current) setState("error"); };
+    const onError = () => {
+      if (activeRef.current) setState("error");
+    };
     video.addEventListener("error", onError);
 
     return () => {
       activeRef.current = false;
       video.removeEventListener("error", onError);
       if (hlsRef.current) {
-        try { hlsRef.current.destroy(); } catch { /* noop */ }
+        try {
+          hlsRef.current.destroy();
+        } catch {
+          /* ignore */
+        }
         hlsRef.current = null;
       }
     };
-  }, [streamUrl, urlKind]);
+  }, [embedUrl, streamUrl]);
 
-  const showVideo = urlKind === "video" && (state === "connecting" || state === "live");
+  const showVideo = Boolean(streamUrl) && (state === "connecting" || state === "live");
+  const showStage = !showVideo && !embedUrl && (state === "external" || state === "error");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md">
-      <div className="relative w-full max-w-4xl bg-neutral-900 border border-purple-500/30 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 bg-neutral-950 border-b border-white/10">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-red-600 animate-pulse" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-              {modelUsername} — Live Stream
-            </h3>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#070409]/88 p-3 backdrop-blur-xl sm:p-6">
+      <div className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-rose-500/30 bg-[#100814] shadow-[0_30px_120px_rgba(136,19,55,0.35)]">
+        <div className="flex items-center justify-between gap-3 border-b border-rose-500/20 px-4 py-3 sm:px-5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-white">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
+                Live
+              </span>
+              <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                {(model.viewersCount || model.usersCount || 0).toLocaleString()} watching
+              </span>
+            </div>
+            <h3 className="mt-1 truncate text-base font-semibold text-white">{modelUsername}</h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-neutral-400 hover:text-white transition"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-rose-500/20 text-rose-100/80 transition hover:border-rose-500/60 hover:text-white"
+            aria-label="Close theater"
+            type="button"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Player area */}
-        <div className="relative aspect-video w-full bg-black">
-          {/* HLS / direct video element */}
+        <div className="relative aspect-video w-full bg-[#070409]">
           {showVideo && (
             <video
               ref={videoRef}
@@ -153,91 +177,98 @@ export function StripcashModelPlayer({
               autoPlay
               playsInline
               muted
-              poster={model.previewUrl || model.avatar || model.imageUrl || model.thumbnailUrl}
+              poster={preview}
             />
           )}
 
-          {/* Connecting state */}
-          {state === "connecting" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 text-neutral-300">
-              <Loader2 className="h-7 w-7 animate-spin text-purple-400" />
-              <span className="text-xs uppercase tracking-[0.2em] text-neutral-500">
-                Connecting to live feed
-              </span>
+          {embedUrl && !showVideo && (
+            <iframe
+              src={embedUrl}
+              title={`${modelUsername} live room`}
+              className="h-full w-full border-0"
+              allow="autoplay; fullscreen; encrypted-media"
+              allowFullScreen
+            />
+          )}
+
+          {state === "connecting" && showVideo && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#070409]/70 text-rose-100">
+              <Loader2 className="h-7 w-7 animate-spin text-rose-300" />
+              <span className="text-[11px] uppercase tracking-[0.22em] text-rose-100/70">Opening the room</span>
             </div>
           )}
 
-          {/* Error state — stream URL failed */}
-          {state === "error" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/80 p-6 text-center">
-              <AlertCircle className="h-8 w-8 text-amber-500/70" />
-              <div>
-                <div className="text-sm font-semibold text-neutral-300">
-                  Stream temporarily unavailable
+          {showStage && (
+            <div className="absolute inset-0 overflow-hidden">
+              {preview ? (
+                <img src={preview} alt="" className="stage-drift h-full w-full object-cover" />
+              ) : (
+                <div className="h-full w-full bg-gradient-to-br from-rose-950 via-[#170C1D] to-[#070409]" />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-[#070409] via-[#070409]/55 to-rose-950/20" />
+              <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-amber-300/40 bg-rose-600/30 text-white shadow-[0_0_40px_rgba(225,29,72,0.45)]">
+                  <Play className="ml-1 h-7 w-7 fill-current" />
                 </div>
-                <div className="mt-1 text-xs text-neutral-500 max-w-xs">
-                  The live feed couldn&apos;t be loaded. You can still visit the room directly.
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-600/20 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-rose-100">
+                  <Radio className="h-3 w-3 animate-pulse" />
+                  Live now
                 </div>
-              </div>
-              <a
-                href={affiliateUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition"
-              >
-                <ExternalLink className="h-4 w-4" />
-                Open Live Room
-              </a>
-            </div>
-          )}
-
-          {/* External / launch overlay — no iframe, safe affiliate link */}
-          {state === "external" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-neutral-900 via-neutral-950 to-black">
-              <div className="flex flex-col items-center gap-4 max-w-sm">
-                <div className="relative">
-                  <div className="h-16 w-16 rounded-full bg-purple-600/20 border border-purple-500/40 flex items-center justify-center text-purple-400 shadow-xl">
-                    <Play className="h-8 w-8 fill-current ml-1" />
-                  </div>
-                  <span className="absolute top-0 right-0 h-3 w-3 rounded-full bg-red-500 animate-ping" />
-                  <span className="absolute top-0 right-0 h-3 w-3 rounded-full bg-red-500" />
-                </div>
-
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/10 border border-red-500/20 text-[10px] font-bold text-red-400 uppercase tracking-wider mb-2">
-                    <Radio className="h-3 w-3 animate-pulse" /> Live Now
-                  </div>
-                  <h4 className="text-base font-bold text-white capitalize">
-                    {modelUsername}
-                  </h4>
-                  <p className="text-xs text-neutral-400 mt-1">
-                    Click below to open the official high-definition live broadcast room.
-                  </p>
-                </div>
-
-                <a
-                  href={affiliateUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 w-full rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-purple-600/30 transition transform hover:scale-105 active:scale-95"
-                >
-                  <span>Watch Live Stream</span>
-                  <ExternalLink className="h-4 w-4" />
-                </a>
+                <p className="max-w-sm text-sm text-rose-50/80">
+                  Step into {modelUsername}&apos;s private room. The preview stays here until you enter.
+                </p>
+                {affiliateUrl ? (
+                  <a
+                    href={affiliateUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-5 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-rose-600 via-pink-600 to-fuchsia-800 px-6 py-3 text-xs font-bold uppercase tracking-[0.16em] text-white shadow-[0_0_32px_rgba(225,29,72,0.45)] transition hover:scale-[1.03]"
+                  >
+                    Enter Private / Live Room
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                ) : null}
               </div>
             </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="p-4 bg-neutral-950 flex items-center justify-between text-xs text-neutral-400 border-t border-white/10">
-          <span>Broadcasting live from network via secure on-site integration</span>
-          <button
-            onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-semibold transition"
-          >
-            Close Player
-          </button>
+        <div className="flex flex-col gap-3 border-t border-rose-500/20 bg-[#170C1D]/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex flex-wrap gap-1.5">
+            {tags.length > 0 ? (
+              tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-rose-500/20 bg-white/5 px-2.5 py-1 text-[10px] uppercase tracking-wider text-rose-100/80"
+                >
+                  {tag}
+                </span>
+              ))
+            ) : (
+              <span className="text-xs text-rose-100/50">Live on NexusLive</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => favorites.toggle(modelUsername)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${
+                favorited
+                  ? "border-rose-400/50 bg-rose-500/20 text-rose-100"
+                  : "border-rose-500/20 text-rose-100/80 hover:border-rose-500/50"
+              }`}
+            >
+              <Heart className={`h-3.5 w-3.5 ${favorited ? "fill-rose-400 text-rose-300" : ""}`} />
+              Favorite
+            </button>
+            <Link
+              href="/wallet"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-semibold text-amber-100"
+            >
+              <Gem className="h-3.5 w-3.5 text-amber-300" />
+              Send Diamonds
+            </Link>
+          </div>
         </div>
       </div>
     </div>

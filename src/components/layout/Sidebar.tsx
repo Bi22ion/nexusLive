@@ -42,7 +42,7 @@ const SPECIALS = [
 ] as const;
 
 const FILTERS = [
-  { title: "Age", icon: User, items: ["Teen 18+", "Young 22+", "MILF", "Mature"] },
+  { title: "Age", icon: User, items: ["Young 22+", "MILF", "Mature"] },
   { title: "Ethnicity", icon: Users, items: ["Asian", "Ebony", "Latina", "White"] },
   { title: "Body Type", icon: BadgePercent, items: ["Skinny", "Athletic", "Curvy", "BBW"] },
   { title: "Tags", icon: Tag, items: ["Interactive Toy", "Mobile", "Outdoor"] },
@@ -112,7 +112,7 @@ export function Sidebar() {
   }, [supabase]);
 
   return (
-    <div className="flex h-full flex-col bg-black">
+    <div className="flex h-full flex-col bg-[#100814]">
       <div className="flex-1 overflow-y-auto px-2.5 py-4">
         <SidebarSection title="Menu">
           {NAV.map((item) => (
@@ -161,9 +161,9 @@ export function Sidebar() {
       <div className="border-t border-white/5 p-3">
         <Link
           href={isLoggedIn ? "/studio" : "/login?mode=signup&next=/studio"}
-          className="group flex items-center gap-3 rounded-xl bg-red-600/10 p-3 transition-all hover:bg-red-600/20"
+          className="group flex items-center gap-3 rounded-xl border border-rose-500/20 bg-rose-600/10 p-3 transition-all hover:border-rose-500/50"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 text-white shadow-lg shadow-red-600/30 transition-transform group-hover:scale-105">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-rose-600 to-fuchsia-800 text-white shadow-lg shadow-rose-700/40 transition-transform group-hover:scale-105">
             <Video className="h-4.5 w-4.5" />
           </div>
           <div className="flex flex-col">
@@ -179,7 +179,7 @@ export function Sidebar() {
 function SidebarSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mb-5">
-      <div className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-neutral-600">
+      <div className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-rose-200/45">
         {title}
       </div>
       <div className="space-y-0.5">{children}</div>
@@ -207,7 +207,7 @@ function SidebarRow({
       href={href}
       className={cn(
         "group flex items-center justify-between rounded-lg px-3 transition-colors",
-        active ? "bg-white/[0.06] text-white" : "text-neutral-400 hover:bg-white/[0.03] hover:text-neutral-200",
+        active ? "bg-rose-500/10 text-white" : "text-rose-100/70 hover:bg-white/[0.04] hover:text-white",
         dense ? "py-1.5" : "py-2"
       )}
     >
@@ -215,7 +215,7 @@ function SidebarRow({
         <Icon
           className={cn(
             "h-4 w-4 shrink-0 transition-colors",
-            active ? "text-red-500" : "text-neutral-500 group-hover:text-neutral-300"
+            active ? "text-rose-400" : "text-rose-200/40 group-hover:text-rose-100"
           )}
         />
         <span className={cn(

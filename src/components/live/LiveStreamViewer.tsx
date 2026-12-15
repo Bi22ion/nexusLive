@@ -482,18 +482,9 @@ export function LiveStreamViewer({
                 {displayName}
               </h4>
               <p className="text-xs text-neutral-400 mt-1">
-                This broadcast is hosted on an external platform.
+                The direct room link is not available yet. Stay on NexusLive and try another live model.
               </p>
             </div>
-            <a
-              href={`https://stripchat.com/${displayName}?tourId=${process.env.NEXT_PUBLIC_STRIPCASH_USER_ID || ""}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 w-full rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-red-600/30 transition transform hover:scale-105 active:scale-95"
-            >
-              <span>Open Live Room</span>
-              <ExternalLink className="h-4 w-4" />
-            </a>
           </div>
         </div>
       )}

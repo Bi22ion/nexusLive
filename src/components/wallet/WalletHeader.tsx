@@ -71,13 +71,13 @@ export function WalletHeader() {
 
   return (
     <div className="flex items-center gap-2">
-      <div className="hidden sm:flex items-center gap-2 rounded-full border border-black/10 dark:border-white/10 px-3 py-1.5">
+      <div className="hidden sm:flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 shadow-[0_0_18px_rgba(245,158,11,0.18)]">
         {isHost ? (
-          <Gem className="h-4 w-4 text-cyan-400" />
+          <Gem className="h-4 w-4 text-amber-300" />
         ) : (
-          <Coins className="h-4 w-4 text-violet-500" />
+          <Coins className="h-4 w-4 text-amber-300" />
         )}
-        <span className="text-xs text-zinc-600 dark:text-zinc-400">{label}</span>
+        <span className="text-xs text-amber-100/80">{label}</span>
         <span className="text-sm font-semibold tabular-nums">
           {loading ? "…" : safeValue.toLocaleString()}
         </span>
@@ -85,7 +85,7 @@ export function WalletHeader() {
 
       {!isHost ? (
         <button
-          className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-cyan-400 px-3 py-2 text-sm font-semibold text-white"
+          className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-rose-600 via-pink-600 to-fuchsia-800 px-3 py-2 text-sm font-semibold text-white"
           onClick={() => setBuyOpen(true)}
           type="button"
         >

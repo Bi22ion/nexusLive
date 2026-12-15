@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "NexusLive",
-  description: "Gamified live experiences with real-time PK battles",
+  description: "NexusLive — private live rooms, creator discovery, and real-time entertainment for adults 18+.",
 };
 
 export default function RootLayout({

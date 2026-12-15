@@ -8,17 +8,20 @@ import { StreamGrid } from "@/components/market/StreamGrid";
 import { Loader2, X, Globe, Users, Play } from "lucide-react";
 import {
   buildApiFilterParams,
-  clientFilterModel,
+  isUnderageAgeLabel,
+  matchesLiveSearch,
   type StripcashModel,
 } from "@/lib/modelFilters";
 import { extractModelsArray, buildAffiliateUrl } from "@/lib/stripcashUtils";
 import { StripcashModelPlayer } from "@/components/live/StripcashModelPlayer";
+import { LiveModelCard } from "@/components/market/LiveModelCard";
 
 interface HomeProps {
   searchParams: Promise<{
     category?: string;
     filter?: string;
     value?: string;
+    q?: string;
   }>;
 }
 
@@ -35,6 +38,7 @@ export default function Home({ searchParams }: HomeProps) {
 
   const [feedSource, setFeedSource] = React.useState<"community" | "global">("global");
   const [activePlayerModel, setActivePlayerModel] = React.useState<StripcashModel | null>(null);
+  const [search, setSearch] = React.useState("");
 
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
 
@@ -44,37 +48,48 @@ export default function Home({ searchParams }: HomeProps) {
   );
 
   React.useEffect(() => {
-    searchParams.then((params) => {
+    let active = true;
+    Promise.resolve(searchParams).then((params) => {
+      if (!active || !params) return;
+      const blocked = params.value ? isUnderageAgeLabel(params.value) : false;
       setCategory(params.category);
-      setFilter(params.filter);
-      setFilterValue(params.value);
+      setFilter(blocked ? undefined : params.filter);
+      setFilterValue(blocked ? undefined : params.value);
+      if (params.q) setSearch(params.q);
     });
+    return () => {
+      active = false;
+    };
   }, [searchParams]);
 
-  // Fetch Stripcash models via our server-side API route (keeps API key server-side, avoids CORS)
   React.useEffect(() => {
-    async function fetchStripcashModels() {
+    const onSearch = (event: Event) => {
+      setSearch((event as CustomEvent<string>).detail ?? "");
+    };
+    window.addEventListener("nexuslive-search", onSearch);
+    return () => window.removeEventListener("nexuslive-search", onSearch);
+  }, []);
+
+  React.useEffect(() => {
+    async function fetchLiveModels() {
       setGlobalLoading(true);
       try {
         const apiParams = buildApiFilterParams(activeFilter);
-        const query = new URLSearchParams({ limit: "24", ...apiParams });
+        const query = new URLSearchParams({ limit: "60", ...apiParams });
         const res = await fetch(`/api/models?${query.toString()}`);
         if (!res.ok) throw new Error(`API returned ${res.status}`);
         const data = await res.json();
-        const models: StripcashModel[] = extractModelsArray(data) as StripcashModel[];
-        const filtered = Array.isArray(models)
-          ? models.filter((m) => clientFilterModel(m, activeFilter))
-          : [];
-        setGlobalModels(filtered);
+        const models = extractModelsArray(data);
+        setGlobalModels(Array.isArray(models) ? models : []);
       } catch (err) {
-        console.error("Failed to fetch Stripcash models:", err);
+        console.error("Failed to fetch live models:", err);
         setGlobalModels([]);
       } finally {
         setGlobalLoading(false);
       }
     }
 
-    fetchStripcashModels();
+    fetchLiveModels();
   }, [activeFilter]);
 
   const fetchLiveStreams = React.useCallback(async () => {
@@ -135,6 +150,7 @@ export default function Home({ searchParams }: HomeProps) {
     const v = filterValue.toLowerCase();
 
     if (filter === "Age") {
+      if (isUnderageAgeLabel(filterValue)) return true;
       const range = mapAgeToRangeLocal(filterValue);
       if (range && profile?.age != null) {
         const age = Number(profile.age);
@@ -161,22 +177,12 @@ export default function Home({ searchParams }: HomeProps) {
     return true;
   };
 
+  const visibleModels = globalModels.filter((model) => matchesLiveSearch(model, search));
   const filteredStreams = liveStreams.filter(applyClientFilter);
   const pkStreams = filteredStreams.filter((s) => s.is_pk === true) || [];
   const soloStreams = filteredStreams.filter((s) => s.is_pk !== true) || [];
 
   const hasActiveFilter = !!(filter && filterValue) || !!category;
-
-  if (loading) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-neutral-500">
-          <Loader2 className="h-7 w-7 animate-spin" />
-          <span className="text-xs uppercase tracking-[0.2em]">Loading live streams</span>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-8 pb-16 relative">

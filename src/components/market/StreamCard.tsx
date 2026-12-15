@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { motion } from "framer-motion";
 import { Eye, Heart, Maximize2, X, Zap } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -31,11 +30,6 @@ export function StreamCard({ model }: { model: StreamCardModel }) {
   const [showLiveModal, setShowLiveModal] = React.useState(false);
   const [followBusy, setFollowBusy] = React.useState(false);
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
-
-  // CrakRevenue affiliate smartlink fallback/url mapping for card clicks
-  const crakRevenueUrl = 
-    process.env.NEXT_PUBLIC_CRAKREVENUE_WIDGET_URL || 
-    "https://t.frtayb.com/421947/3664/0?target=widgets&po=6533&aff_sub5=SF_006OG000004lmDN";
 
   React.useEffect(() => setMounted(true), []);
 
@@ -87,16 +81,24 @@ export function StreamCard({ model }: { model: StreamCardModel }) {
 
   return (
     <>
-      <a
-        href={crakRevenueUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="group block focus:outline-none"
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          if (model.streamId) setShowLiveModal(true);
+        }}
+        onKeyDown={(event) => {
+          if ((event.key === "Enter" || event.key === " ") && model.streamId) {
+            event.preventDefault();
+            setShowLiveModal(true);
+          }
+        }}
+        className="group block cursor-pointer focus:outline-none"
       >
         <motion.div
           whileHover={{ y: -4 }}
           transition={{ type: "spring", stiffness: 300, damping: 24 }}
-          className="overflow-hidden rounded-2xl border border-white/[0.06] bg-neutral-900/40 transition-colors group-hover:border-red-600/50"
+          className="overflow-hidden rounded-2xl border border-rose-500/20 bg-[#170C1D]/80 transition-colors group-hover:border-rose-500/60"
         >
           {/* Thumbnail */}
           <div className="relative aspect-[4/5] overflow-hidden bg-gradient-to-br from-neutral-800 to-neutral-950">
@@ -176,7 +178,7 @@ export function StreamCard({ model }: { model: StreamCardModel }) {
             </div>
           </div>
         </motion.div>
-      </a>
+      </div>
 
       {/* Live preview modal */}
       {showLiveModal && model.streamId && (
