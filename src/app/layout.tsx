@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "NexusLive",
-  description: "NexusLive — private live rooms, creator discovery, and real-time entertainment for adults 18+.",
+  description: "NexusLive — live rooms, creator discovery, and real-time entertainment.",
 };
 
 export default function RootLayout({
@@ -30,6 +30,12 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              '(function(){try{var legal=location.pathname.indexOf("/legal")===0;var ok=localStorage.getItem("nexuslive-age-ok")==="1";if(!legal&&!ok){document.documentElement.classList.add("age-locked");}}catch(e){document.documentElement.classList.add("age-locked");}})();',
+          }}
+        />
         <AppShell>{children}</AppShell>
         <Toaster richColors position="top-right" />
       </body>

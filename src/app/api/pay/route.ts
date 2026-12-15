@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-// @ts-ignore
 import AfricasTalking from 'africastalking';
 
 export async function POST(req: NextRequest) {

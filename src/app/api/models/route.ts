@@ -4,15 +4,11 @@ import {
   getSpecialCategoryFilter,
   mapSearchToTag,
 } from "@/lib/modelFilters";
+import { getFeedEnv } from "@/lib/env";
 import { normalizeModels } from "@/lib/stripcashUtils";
 
 const DEFAULT_USER_ID =
   "724d1086ec244c5a6586e3464ef86a997f4282651cb73c47223c7a31f3d122cb";
-
-function apiRoot(): string {
-  const configured = process.env.STRIPCASH_API_BASE || "https://go.whitetrafsa.com";
-  return configured.replace(/\/+$/, "").replace(/\/api$/i, "");
-}
 
 function isOn(value: string | null | undefined): boolean {
   return value === "1" || value === "true";
@@ -77,9 +73,10 @@ async function fetchFeed(url: string): Promise<unknown> {
 }
 
 export async function GET(req: NextRequest) {
-  const userId = process.env.STRIPCASH_USER_ID || DEFAULT_USER_ID;
+  const feed = getFeedEnv();
+  const userId = feed.userId || DEFAULT_USER_ID;
   const params = buildUpstreamParams(req.nextUrl.searchParams, userId);
-  const root = apiRoot();
+  const root = feed.apiBase;
   const urls = [`${root}/api/models?${params.toString()}`, `${root}/api/models/online?${params.toString()}`];
 
   let lastError = "Live feed is temporarily unavailable";

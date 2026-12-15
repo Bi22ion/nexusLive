@@ -63,7 +63,7 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
         </section>
       )}
 
-      {/* Stripcash feed for special categories */}
+      {/* Live models feed for special categories */}
       {isSpecial && specialApiParams && (
         <section className="px-6 pt-6">
           <CategoryStripcashFeed

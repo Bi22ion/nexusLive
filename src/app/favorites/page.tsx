@@ -73,7 +73,7 @@ export default async function Favorites() {
               No live favorites
             </p>
             <p className="text-xs text-neutral-600 mt-1 italic">
-              Your favorite models aren't live right now.
+              Your favorite models are not live right now.
             </p>
           </div>
         )}

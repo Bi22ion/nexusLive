@@ -190,6 +190,8 @@ export default function Home({ searchParams }: HomeProps) {
         <StripcashModelPlayer
           model={activePlayerModel}
           affiliateUrl={buildAffiliateUrl(activePlayerModel)}
+          models={globalModels}
+          onSelectModel={setActivePlayerModel}
           onClose={() => setActivePlayerModel(null)}
         />
       )}
@@ -204,7 +206,7 @@ export default function Home({ searchParams }: HomeProps) {
             }`}
           >
             <Globe className="h-4 w-4" />
-            Stripcash Models Feed ({globalModels.length})
+            Live Models ({globalModels.length})
           </button>
 
           <button
@@ -252,7 +254,7 @@ export default function Home({ searchParams }: HomeProps) {
             <h1 className="text-lg font-bold uppercase tracking-tight text-white">
               {hasActiveFilter
                 ? `${filterValue || category || ""} Models`
-                : "Stripcash Verified Models Feed"}
+                : "Live Models"}
             </h1>
             <p className="text-xs text-neutral-500">
               {hasActiveFilter
@@ -316,7 +318,7 @@ export default function Home({ searchParams }: HomeProps) {
               <p className="text-sm font-bold uppercase tracking-widest text-neutral-500">
                 {hasActiveFilter
                   ? `No models currently online in ${filterValue || category}`
-                  : "No active Stripcash models available"}
+                  : "No live models available right now"}
               </p>
               {hasActiveFilter && (
                 <Link

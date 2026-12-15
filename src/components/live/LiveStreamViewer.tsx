@@ -3,7 +3,7 @@
 import * as React from "react";
 import Hls from "hls.js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { Loader2, WifiOff, Play, ExternalLink, Radio, AlertCircle } from "lucide-react";
+import { AlertCircle, ExternalLink, Loader2, Play, Radio, Volume2, VolumeX, WifiOff } from "lucide-react";
 
 type LiveStreamViewerProps = {
   streamId: string;
@@ -60,6 +60,8 @@ export function LiveStreamViewer({
   );
 
   const [status, setStatus] = React.useState<ConnState>("connecting");
+  const [muted, setMuted] = React.useState(true);
+  const [volume, setVolume] = React.useState(1);
   const statusRef = React.useRef<ConnState>("connecting");
   const reconnectAttemptsRef = React.useRef(0);
   const activeRef = React.useRef(true);
@@ -411,6 +413,18 @@ export function LiveStreamViewer({
     updateStatus,
   ]);
 
+  const applyAudio = React.useCallback((nextMuted: boolean, nextVolume: number) => {
+    setMuted(nextMuted);
+    setVolume(nextVolume);
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = nextMuted;
+    video.volume = nextVolume;
+    if (!nextMuted) {
+      video.play().catch(() => undefined);
+    }
+  }, []);
+
   const displayName = modelUsername || streamId || "Broadcaster";
   const showVideoElement = streamKind === "hls" || streamKind === "direct" || streamKind === "webrtc";
 
@@ -423,8 +437,11 @@ export function LiveStreamViewer({
           className="h-full w-full object-cover"
           autoPlay
           playsInline
-          muted
+          muted={muted}
           loop
+          onClick={() => {
+            if (videoRef.current?.muted) applyAudio(false, volume || 1);
+          }}
           onError={handleVideoError}
           poster="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=1200&auto=format&fit=crop&q=80"
         />
@@ -460,7 +477,7 @@ export function LiveStreamViewer({
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-2 px-6 py-3 w-full rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-purple-600/30 transition transform hover:scale-105 active:scale-95"
             >
-              <span>Watch Live Stream</span>
+              <span>Open Live Room</span>
               <ExternalLink className="h-4 w-4" />
             </a>
           </div>
@@ -529,9 +546,38 @@ export function LiveStreamViewer({
               className="mt-1 inline-flex items-center gap-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 px-4 py-2 text-xs font-bold uppercase tracking-wider text-neutral-200 transition"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Try external link
+              Open Live Room
             </a>
           )}
+        </div>
+      )}
+
+      {showVideoElement && (
+        <div className="absolute right-3 top-3 z-30 flex items-center gap-2">
+          {!muted && (
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={volume}
+              aria-label="Volume"
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                applyAudio(next === 0, next);
+              }}
+              className="h-1 w-20 cursor-pointer accent-rose-500"
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => applyAudio(!muted, muted ? volume || 1 : volume)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-black/75 px-3 text-[11px] font-bold uppercase tracking-wider text-white shadow-lg backdrop-blur-sm"
+            aria-label={muted ? "Unmute" : "Mute"}
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            {muted ? "Unmute" : "Volume"}
+          </button>
         </div>
       )}
 

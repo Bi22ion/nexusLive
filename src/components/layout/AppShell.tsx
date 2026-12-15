@@ -9,6 +9,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { WalletHeader } from "@/components/wallet/WalletHeader";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Footer } from "@/components/layout/Footer";
+import { AgeGate } from "@/components/layout/AgeGate";
 import { LiveFavoritesProvider } from "@/components/live/LiveFavorites";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -198,10 +199,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-6">
           <LiveFavoritesProvider>
-            {children}
-            <Footer />
+            <div data-age-sensitive>{children}</div>
+            <div className="relative z-[210]">
+              <Footer />
+            </div>
           </LiveFavoritesProvider>
         </main>
+        <AgeGate />
       </div>
     </div>
   );

@@ -31,3 +31,13 @@ export function getPublicEnvSafe() {
   return parsed.success ? parsed.data : null;
 }
 
+const DEFAULT_FEED_API_BASE = "https://go.whitetrafsa.com";
+
+/** Server-side live feed settings. Not prefixed for the browser bundle. */
+export function getFeedEnv() {
+  const configured = process.env.STRIPCASH_API_BASE || DEFAULT_FEED_API_BASE;
+  const apiBase = configured.replace(/\/+$/, "").replace(/\/api$/i, "");
+  const userId = process.env.STRIPCASH_USER_ID || "";
+  return { apiBase, userId };
+}
+

@@ -72,6 +72,8 @@ export function CategoryStripcashFeed({
         <StripcashModelPlayer
           model={activePlayer}
           affiliateUrl={buildAffiliateUrl(activePlayer)}
+          models={models}
+          onSelectModel={setActivePlayer}
           onClose={() => setActivePlayer(null)}
         />
       )}
