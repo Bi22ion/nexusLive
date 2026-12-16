@@ -21,14 +21,25 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { status, transactionId, value, metadata } = body;
 
-    if (status === 'Success') {
-      const amountStr = value.replace('UGX ', '');
+    if (status === 'Success' && transactionId && metadata?.userId) {
+      const amountStr = String(value ?? "").replace('UGX ', '');
       const amount = parseFloat(amountStr);
       const userId = metadata.userId;
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return Response.json({ received: true, credited: false });
+      }
 
       const tokensToAdd = Math.floor(amount / 10);
-
       const client = getSupabase();
+
+      const { data: existing } = await client
+        .from('payment_logs')
+        .select('transaction_id')
+        .eq('transaction_id', transactionId)
+        .maybeSingle();
+      if (existing) {
+        return Response.json({ received: true, duplicate: true });
+      }
 
       await client.from('payment_logs').insert({
         transaction_id: transactionId,

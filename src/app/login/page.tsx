@@ -53,8 +53,9 @@ function AuthPageContent() {
         alert(error.message);
         setLoading(false);
       } else {
-        // Force redirect to Studio for all logged-in members
-        router.push("/studio");
+        const next = searchParams.get("next");
+        const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/studio";
+        router.push(safeNext);
         router.refresh();
       }
     }

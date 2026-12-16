@@ -14,7 +14,7 @@ import {
 } from "@/lib/modelFilters";
 import { extractModelsArray, buildAffiliateUrl } from "@/lib/stripcashUtils";
 import { StripcashModelPlayer } from "@/components/live/StripcashModelPlayer";
-import { LiveModelCard } from "@/components/market/LiveModelCard";
+import { loadActiveModel } from "@/lib/activeModel";
 
 interface HomeProps {
   searchParams: Promise<{
@@ -22,6 +22,7 @@ interface HomeProps {
     filter?: string;
     value?: string;
     q?: string;
+    model?: string;
   }>;
 }
 
@@ -39,6 +40,8 @@ export default function Home({ searchParams }: HomeProps) {
   const [feedSource, setFeedSource] = React.useState<"community" | "global">("global");
   const [activePlayerModel, setActivePlayerModel] = React.useState<StripcashModel | null>(null);
   const [search, setSearch] = React.useState("");
+  const [requestedModel, setRequestedModel] = React.useState<string>();
+  const restoredModel = React.useRef(false);
 
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
 
@@ -56,6 +59,7 @@ export default function Home({ searchParams }: HomeProps) {
       setFilter(blocked ? undefined : params.filter);
       setFilterValue(blocked ? undefined : params.value);
       if (params.q) setSearch(params.q);
+      if (params.model) setRequestedModel(params.model);
     });
     return () => {
       active = false;
@@ -91,6 +95,29 @@ export default function Home({ searchParams }: HomeProps) {
 
     fetchLiveModels();
   }, [activeFilter]);
+
+  React.useEffect(() => {
+    if (restoredModel.current || !requestedModel || globalLoading) return;
+    const wanted = requestedModel.toLowerCase();
+    const match = globalModels.find((model) => {
+      const name = (model.username || model.displayName || model.name || "").toLowerCase();
+      return name === wanted;
+    });
+    const stored = loadActiveModel();
+    if (match) {
+      restoredModel.current = true;
+      setActivePlayerModel(match);
+      return;
+    }
+    if (stored && stored.username.toLowerCase() === wanted) {
+      restoredModel.current = true;
+      setActivePlayerModel({
+        username: stored.username,
+        displayName: stored.label,
+        roomUrl: stored.roomUrl,
+      });
+    }
+  }, [globalLoading, globalModels, requestedModel]);
 
   const fetchLiveStreams = React.useCallback(async () => {
     if (!supabase) return;
@@ -267,9 +294,9 @@ export default function Home({ searchParams }: HomeProps) {
             <div className="flex min-h-[400px] items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-purple-500" />
             </div>
-          ) : globalModels.length > 0 ? (
+          ) : visibleModels.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {globalModels.map((model: StripcashModel, idx: number) => {
+              {visibleModels.map((model: StripcashModel, idx: number) => {
                 const modelUsername = model.username || model.displayName || model.name;
                 const modelPreview = model.previewUrl || model.avatar || model.imageUrl || model.thumbnailUrl;
 

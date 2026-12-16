@@ -1,13 +1,20 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Hls from "hls.js";
 import { ArrowUp, ExternalLink, Gem, Heart, Loader2, Play, Radio, Volume2, VolumeX, X } from "lucide-react";
 import type { StripcashModel } from "@/lib/modelFilters";
 import { previewFor } from "@/lib/stripcashUtils";
 import { useLiveFavorites } from "@/components/live/LiveFavorites";
 import { LiveModelCard } from "@/components/market/LiveModelCard";
+import {
+  DIAMOND_TIP,
+  PRIVATE_ROOM_DIAMONDS,
+  saveActiveModel,
+  walletPath,
+  type ActiveModelRef,
+} from "@/lib/activeModel";
 
 interface StripcashModelPlayerProps {
   model: StripcashModel;
@@ -85,6 +92,10 @@ export function StripcashModelPlayer({
   const [volume, setVolume] = React.useState(1);
   const [docked, setDocked] = React.useState(false);
   const favorites = useLiveFavorites();
+  const router = useRouter();
+  const [notice, setNotice] = React.useState<string | null>(null);
+  const [spending, setSpending] = React.useState(false);
+  const [privateReady, setPrivateReady] = React.useState(false);
 
   const modelUsername = model.username || model.displayName || model.name || "Model";
   const preview = previewFor(model);
@@ -92,6 +103,63 @@ export function StripcashModelPlayer({
   const embedUrl = model.embedUrl && isEmbeddable(model.embedUrl) ? model.embedUrl : "";
   const tags = (model.tags ?? []).slice(0, 6);
   const favorited = favorites.has(modelUsername);
+
+  const modelRef = React.useCallback((): ActiveModelRef => {
+    const path = window.location.pathname || "/";
+    const params = new URLSearchParams(window.location.search);
+    params.set("model", modelUsername);
+    const returnTo = path.startsWith("/model/") ? path : `${path}?${params.toString()}`;
+    return {
+      username: modelUsername,
+      label: modelUsername,
+      returnTo,
+      roomUrl: affiliateUrl || undefined,
+    };
+  }, [affiliateUrl, modelUsername]);
+
+  React.useEffect(() => {
+    saveActiveModel(modelRef());
+  }, [modelRef]);
+
+  const spendDiamonds = async (amount: number, purpose: "tip" | "private") => {
+    if (spending) return false;
+    const ref = modelRef();
+    saveActiveModel(ref);
+    setSpending(true);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/wallet/spend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount, purpose, model: modelUsername }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        router.push(`/login?next=${encodeURIComponent(walletPath(ref))}`);
+        return false;
+      }
+      if (response.status === 402 || payload.insufficient) {
+        router.push(walletPath(ref));
+        return false;
+      }
+      if (!response.ok) {
+        setNotice(payload.error || "Diamonds could not be sent. You are still in this room.");
+        return false;
+      }
+      window.dispatchEvent(new CustomEvent("nexuslive-wallet-updated"));
+      setNotice(
+        purpose === "private"
+          ? `Private room unlocked for ${amount} Diamonds. Balance ${Number(payload.balance || 0).toLocaleString()}.`
+          : `Sent ${amount} Diamonds to ${modelUsername}. Balance ${Number(payload.balance || 0).toLocaleString()}.`
+      );
+      return true;
+    } catch {
+      setNotice("Diamonds could not be sent. You are still in this room.");
+      return false;
+    } finally {
+      setSpending(false);
+    }
+  };
 
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -344,15 +412,20 @@ export function StripcashModelPlayer({
               <Heart className={`h-3.5 w-3.5 ${favorited ? "fill-rose-400 text-rose-300" : ""}`} />
               Favorite
             </button>
-            <Link
-              href="/wallet"
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-semibold text-amber-100"
+            <button
+              type="button"
+              disabled={spending}
+              onClick={() => {
+                void spendDiamonds(DIAMOND_TIP, "tip");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-semibold text-amber-100 disabled:opacity-60"
             >
               <Gem className="h-3.5 w-3.5 text-amber-300" />
-              Send Diamonds
-            </Link>
+              {spending ? "Checking Diamonds…" : "Send Diamonds"}
+            </button>
           </div>
         </div>
+        {notice ? <p className="px-4 pb-3 text-xs text-amber-100 sm:px-5">{notice}</p> : null}
 
         {onSelectModel && relatedModels.length > 0 && (
           <section className="border-t border-rose-500/20 px-4 py-5 sm:px-5">
@@ -435,17 +508,30 @@ export function StripcashModelPlayer({
               <p className="max-w-sm text-sm text-rose-50/80">
                 Step into {modelUsername}&apos;s private room. The preview stays here until you enter.
               </p>
-              {affiliateUrl ? (
+              {privateReady && affiliateUrl ? (
                 <a
                   href={affiliateUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-5 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-rose-600 via-pink-600 to-fuchsia-800 px-6 py-3 text-xs font-bold uppercase tracking-[0.16em] text-white shadow-[0_0_32px_rgba(225,29,72,0.45)] transition hover:scale-[1.03]"
                 >
-                    Open Live Room
+                  Open external live/private room
                   <ExternalLink className="h-4 w-4" />
                 </a>
-              ) : null}
+              ) : (
+                <button
+                  type="button"
+                  disabled={spending}
+                  onClick={() => {
+                    void spendDiamonds(PRIVATE_ROOM_DIAMONDS, "private").then((ok) => {
+                      if (ok) setPrivateReady(true);
+                    });
+                  }}
+                  className="mt-5 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-rose-600 via-pink-600 to-fuchsia-800 px-6 py-3 text-xs font-bold uppercase tracking-[0.16em] text-white shadow-[0_0_32px_rgba(225,29,72,0.45)] transition hover:scale-[1.03] disabled:opacity-60"
+                >
+                  {spending ? "Checking Diamonds…" : "Enter private room"}
+                </button>
+              )}
             </div>
           </div>
         )}

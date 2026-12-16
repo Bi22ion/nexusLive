@@ -1,8 +1,13 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { WalletTopUp } from "@/components/wallet/WalletTopUp";
 
 export default function WalletPage() {
   return (
     <div className="space-y-6">
+      <Suspense fallback={null}>
+        <WalletTopUp />
+      </Suspense>
       <div>
         <h1 className="text-lg sm:text-xl font-semibold text-white">Wallet</h1>
         <p className="mt-1 text-xs sm:text-sm text-neutral-400">

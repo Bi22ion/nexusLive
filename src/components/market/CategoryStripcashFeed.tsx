@@ -9,6 +9,7 @@ import {
 } from "@/lib/modelFilters";
 import { extractModelsArray, buildAffiliateUrl } from "@/lib/stripcashUtils";
 import { StripcashModelPlayer } from "@/components/live/StripcashModelPlayer";
+import { loadActiveModel } from "@/lib/activeModel";
 
 interface CategoryStripcashFeedProps {
   categoryName: string;
@@ -22,6 +23,7 @@ export function CategoryStripcashFeed({
   const [models, setModels] = React.useState<StripcashModel[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [activePlayer, setActivePlayer] = React.useState<StripcashModel | null>(null);
+  const restoredModel = React.useRef(false);
 
   React.useEffect(() => {
     async function fetchModels() {
@@ -64,6 +66,27 @@ export function CategoryStripcashFeed({
 
     fetchModels();
   }, [apiParams, categoryName]);
+
+  React.useEffect(() => {
+    if (restoredModel.current || loading) return;
+    const wanted = new URLSearchParams(window.location.search).get("model")?.toLowerCase();
+    if (!wanted) return;
+    const match = models.find((model) => (model.username || model.displayName || model.name || "").toLowerCase() === wanted);
+    const stored = loadActiveModel();
+    if (match) {
+      restoredModel.current = true;
+      setActivePlayer(match);
+      return;
+    }
+    if (stored && stored.username.toLowerCase() === wanted) {
+      restoredModel.current = true;
+      setActivePlayer({
+        username: stored.username,
+        displayName: stored.label,
+        roomUrl: stored.roomUrl,
+      });
+    }
+  }, [loading, models]);
 
   return (
     <div className="space-y-4">

@@ -19,44 +19,48 @@ export function WalletHeader() {
   const [loading, setLoading] = React.useState(true);
   const [buyOpen, setBuyOpen] = React.useState(false);
 
-  React.useEffect(() => {
+  const loadWallet = React.useCallback(async () => {
     if (!supabase) {
       setLoading(false);
       return;
     }
+    const { data: auth } = await supabase.auth.getUser();
+    const uid = auth.user?.id;
+    if (!uid) {
+      setProfile(null);
+      setLoading(false);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id,role,wallet_tokens,wallet_diamonds")
+      .eq("id", uid)
+      .single();
+
+    if (error) {
+      toast.error("Wallet failed to load");
+      setProfile(null);
+    } else {
+      setProfile(data as unknown as ProfileRow);
+    }
+    setLoading(false);
+  }, [supabase]);
+
+  React.useEffect(() => {
     let active = true;
-    (async () => {
-      const { data: auth } = await supabase.auth.getUser();
-      const uid = auth.user?.id;
-      if (!uid) {
-        if (active) {
-          setProfile(null);
-          setLoading(false);
-        }
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id,role,wallet_tokens,wallet_diamonds")
-        .eq("id", uid)
-        .single();
-
-      if (active) {
-        if (error) {
-          toast.error("Wallet failed to load");
-          setProfile(null);
-        } else {
-          setProfile(data as unknown as ProfileRow);
-        }
-        setLoading(false);
-      }
-    })();
-
+    loadWallet().catch(() => {
+      if (active) setLoading(false);
+    });
+    const onUpdate = () => {
+      loadWallet().catch(() => undefined);
+    };
+    window.addEventListener("nexuslive-wallet-updated", onUpdate);
     return () => {
       active = false;
+      window.removeEventListener("nexuslive-wallet-updated", onUpdate);
     };
-  }, [supabase]);
+  }, [loadWallet]);
 
   const isHost =
     profile?.role === "host" ||
@@ -142,7 +146,7 @@ export function WalletHeader() {
           body: JSON.stringify({
             phoneNumber: phone.startsWith('0') ? `+256${phone.slice(1)}` : phone,
             amount: finalAmount,
-            userId: uid
+            userId: uid,
           }),
         });
 
@@ -263,7 +267,7 @@ export function WalletHeader() {
         {step === 'momo_input' && (
           <div className="space-y-4">
             <p className="text-sm text-zinc-500 leading-relaxed">
-              Enter your mobile money number. You will receive a secure PIN prompt on your phone to authorize this refill.
+              Enter your mobile money number. You will receive a secure PIN prompt on your phone. Diamonds are added only after payment is confirmed.
             </p>
             <input 
               type="text"

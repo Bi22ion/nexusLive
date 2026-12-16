@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { saveActiveModel, walletPath } from "@/lib/activeModel";
 import { subscribeWithRetry } from "@/lib/realtime/subscribeWithRetry";
 import { LiveStreamViewer } from "@/components/live/LiveStreamViewer";
 import { LiveHostPanel } from "@/components/market/LiveHostPanel";
@@ -44,6 +46,8 @@ export function ModelLiveSession({
   initialStream: StreamRecord | null;
 }) {
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
+  const router = useRouter();
+  const [unlockNotice, setUnlockNotice] = React.useState<string | null>(null);
   const [stream, setStream] = React.useState<StreamRecord | null>(initialStream);
   const [isLoggedIn, setIsLoggedIn] = React.useState(false);
   const [privateUnlocked, setPrivateUnlocked] = React.useState(false);
@@ -126,10 +130,34 @@ export function ModelLiveSession({
     : 0;
 
   const unlockPrivateRoom = async () => {
-    if (!stream?.id) return;
+    if (!stream?.id || !supabase) return;
     setUnlockError(null);
+    setUnlockNotice(null);
+    const modelRef = {
+      username: hostProfile.username,
+      label: hostProfile.display_name || hostProfile.username,
+      returnTo: `/model/${encodeURIComponent(hostProfile.username)}`,
+    };
+    saveActiveModel(modelRef);
     setUnlocking(true);
     try {
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) {
+        router.push(`/login?next=${encodeURIComponent(walletPath(modelRef))}`);
+        return;
+      }
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role, wallet_tokens, wallet_diamonds")
+        .eq("id", auth.user.id)
+        .maybeSingle();
+      const hostWallet = profile?.role === "host" || profile?.role === "agency_master" || profile?.role === "super_admin";
+      const balance = Number(hostWallet ? profile?.wallet_diamonds : profile?.wallet_tokens) || 0;
+      if (balance < privateEntryTokens) {
+        router.push(walletPath(modelRef));
+        return;
+      }
+
       const response = await fetch("/api/live/private/unlock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -137,11 +165,17 @@ export function ModelLiveSession({
       });
       const payload = await response.json();
       if (!response.ok) {
-        throw new Error(payload?.error || "Failed to unlock private room");
+        const message = String(payload?.error || "Failed to unlock private room");
+        if (message.toLowerCase().includes("insufficient")) {
+          router.push(walletPath(modelRef));
+          return;
+        }
+        throw new Error(message);
       }
       setPrivateUnlocked(true);
-    } catch (err: any) {
-      setUnlockError(err?.message || "Unlock failed");
+      setUnlockNotice(`Private room unlocked for ${privateEntryTokens} Diamonds.`);
+    } catch (err: unknown) {
+      setUnlockError(err instanceof Error ? err.message : "Unlock failed");
     } finally {
       setUnlocking(false);
     }
@@ -190,6 +224,12 @@ export function ModelLiveSession({
                   <h2 className="mt-1 text-lg font-bold text-white">{stream.title}</h2>
                 )}
               </div>
+
+              {unlockNotice && !locked && (
+                <div className="absolute bottom-16 left-4 right-4 z-10 rounded-xl border border-amber-400/40 bg-black/70 px-3 py-2 text-xs text-amber-100">
+                  {unlockNotice}
+                </div>
+              )}
 
               {locked && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-sm">

@@ -3,7 +3,7 @@ import AfricasTalking from 'africastalking';
 
 export async function POST(req: NextRequest) {
   try {
-    const { phoneNumber, amount, userId } = await req.json();
+    const { phoneNumber, amount, userId, model, returnTo } = await req.json();
 
     // 1. Initialize the SDK inside the handler to ensure env vars are loaded
     const at = AfricasTalking({
@@ -26,12 +26,12 @@ export async function POST(req: NextRequest) {
       amount: Number(amount),
       metadata: {
         userId: userId,
+        model: model || undefined,
+        returnTo: returnTo || undefined,
       },
     });
 
-    console.log('Payment Result:', result);
-
-    return NextResponse.json({ success: true, result });
+    return NextResponse.json({ success: true, status: result?.status ?? "pending" });
   } catch (error: any) {
     console.error('Payment Error:', error);
     return NextResponse.json(
