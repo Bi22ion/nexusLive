@@ -61,8 +61,8 @@ export function TipBar({ room, authState }: TipBarProps) {
       toast.success(`${tip.label} sent`, {
         description:
           diamonds !== null
-            ? `${tip.amount} tokens sent to @${room.username} — ${diamonds} diamonds credited.`
-            : `${tip.amount} tokens sent to @${room.username}.`,
+            ? `${tip.amount} diamonds sent to @${room.username} — ${diamonds} diamonds credited.`
+            : `${tip.amount} diamonds sent to @${room.username}.`,
       });
     } catch (error) {
       toast.error(
@@ -80,7 +80,7 @@ export function TipBar({ room, authState }: TipBarProps) {
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-neutral-400">
           <Gem className="h-3.5 w-3.5 text-amber-300" />
-          Tip with tokens
+          Tip with diamonds
         </span>
 
         {canTip && authState !== "authed" ? (
@@ -110,8 +110,8 @@ export function TipBar({ room, authState }: TipBarProps) {
               disabled={!canTip || tipping !== null || authState === "loading"}
               title={
                 canTip
-                  ? `Send a ${tip.label} tip for ${tip.amount} tokens`
-                  : "Token tips are available in live NexusLive community rooms"
+                  ? `Send a ${tip.label} tip for ${tip.amount} diamonds`
+                  : "Diamond tips are available in live NexusLive community rooms"
               }
               className={cn(
                 "group flex min-w-0 flex-col items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.025] px-1.5 py-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60",
@@ -141,10 +141,10 @@ export function TipBar({ room, authState }: TipBarProps) {
       {!canTip ? (
         <p className="mt-2 text-[11px] leading-relaxed text-neutral-500">
           {room.kind === "community" ? (
-            "Token tips open while the creator is live."
+            "Diamond tips open while the creator is live."
           ) : (
             <>
-              Token tips are processed in community rooms.{" "}
+              Diamond tips are processed in community rooms.{" "}
               {officialUrl ? (
                 <a
                   href={officialUrl}
