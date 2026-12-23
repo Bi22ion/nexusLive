@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/cn";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { subscribeWithRetry } from "@/lib/realtime/subscribeWithRetry";
+import { CreatorStudioCard } from "@/components/layout/CreatorStudioCard";
 
 const NAV = [
   { href: "/", label: "Home", icon: Home },
@@ -59,6 +60,7 @@ export function Sidebar() {
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
   const [liveCount, setLiveCount] = React.useState(0);
   const [isLoggedIn, setIsLoggedIn] = React.useState(false);
+  const instanceId = React.useId();
 
   React.useEffect(() => {
     if (!supabase) return;
@@ -76,7 +78,7 @@ export function Sidebar() {
 
     fetchLiveCount();
 
-    const channel = supabase.channel(`sidebar-live-count`);
+    const channel = supabase.channel(`sidebar-live-count-${instanceId.replace(/[^a-zA-Z0-9_-]/g, "")}`);
     channel.on(
       "postgres_changes",
       { event: "*", schema: "public", table: "program_schedule" },
@@ -89,7 +91,7 @@ export function Sidebar() {
       stop();
       supabase.removeChannel(channel);
     };
-  }, [supabase]);
+  }, [supabase, instanceId]);
 
   React.useEffect(() => {
     if (!supabase) return;
@@ -154,18 +156,7 @@ export function Sidebar() {
       </div>
 
       <div className="border-t border-white/5 p-3">
-        <Link
-          href={isLoggedIn ? "/studio" : "/login?mode=signup&next=/studio"}
-          className="group flex items-center gap-3 rounded-xl bg-red-600/10 p-3 transition-all hover:bg-red-600/20"
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 text-white shadow-lg shadow-red-600/30 transition-transform group-hover:scale-105">
-            <Video className="h-4.5 w-4.5" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-xs font-bold uppercase italic tracking-tight text-white">Go Live</span>
-            <span className="text-[10px] uppercase tracking-wider text-red-400/80">Creator Studio</span>
-          </div>
-        </Link>
+        <CreatorStudioCard href={isLoggedIn ? "/studio" : "/login?mode=signup&next=/studio"} />
       </div>
     </div>
   );
