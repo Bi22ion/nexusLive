@@ -18,7 +18,11 @@ const MAX_DELAY_MS = 15000;
  *
  * Returns a cleanup function that stops retries and unsubscribes.
  */
-export function subscribeWithRetry(channel: RealtimeChannel, maxRetries = MAX_RETRIES) {
+export function subscribeWithRetry(
+  channel: RealtimeChannel,
+  maxRetries = MAX_RETRIES,
+  onStatus?: (status: string) => void
+) {
   let retryCount = 0;
   let stopped = false;
   let timeout: ReturnType<typeof setTimeout> | null = null;
@@ -29,6 +33,7 @@ export function subscribeWithRetry(channel: RealtimeChannel, maxRetries = MAX_RE
 
     channel.subscribe((status) => {
       if (stopped) return;
+      onStatus?.(status);
 
       if (status === "SUBSCRIBED") {
         subscribed = true;
@@ -46,6 +51,8 @@ export function subscribeWithRetry(channel: RealtimeChannel, maxRetries = MAX_RE
           retryCount += 1;
           const delay = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * Math.pow(2, retryCount - 1));
           timeout = setTimeout(attemptSubscribe, delay);
+        } else {
+          onStatus?.("FAILED");
         }
       }
     });

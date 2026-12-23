@@ -4,6 +4,12 @@ import * as React from "react";
 import Hls from "hls.js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Loader2, WifiOff, Play, ExternalLink, Radio, AlertCircle } from "lucide-react";
+import {
+  isDirectVideoUrl,
+  isHlsUrl,
+  isWebrtcSignalUrl,
+  toSafeHttpUrl,
+} from "@/lib/mediaUrl";
 
 type LiveStreamViewerProps = {
   streamId: string;
@@ -14,21 +20,6 @@ type LiveStreamViewerProps = {
 };
 
 type ConnState = "connecting" | "live" | "reconnecting" | "offline" | "external" | "error";
-
-function isHlsUrl(url: string): boolean {
-  return url.toLowerCase().endsWith(".m3u8");
-}
-
-function isDirectVideoUrl(url: string): boolean {
-  const lower = url.toLowerCase();
-  return (
-    lower.endsWith(".mp4") ||
-    lower.endsWith(".webm") ||
-    lower.endsWith(".ogg") ||
-    lower.endsWith(".mov") ||
-    isHlsUrl(lower)
-  );
-}
 
 function isFrameBlockedUrl(url: string): boolean {
   const lower = url.toLowerCase();
@@ -65,7 +56,7 @@ export function LiveStreamViewer({
   const activeRef = React.useRef(true);
 
   const streamKind = React.useMemo(() => {
-    if (!mediaUrl) return "webrtc" as const;
+    if (!mediaUrl || isWebrtcSignalUrl(mediaUrl)) return "webrtc" as const;
     if (isFrameBlockedUrl(mediaUrl)) return "external" as const;
     if (isHlsUrl(mediaUrl)) return "hls" as const;
     if (isDirectVideoUrl(mediaUrl)) return "direct" as const;
@@ -412,6 +403,7 @@ export function LiveStreamViewer({
   ]);
 
   const displayName = modelUsername || streamId || "Broadcaster";
+  const externalHref = toSafeHttpUrl(mediaUrl);
   const showVideoElement = streamKind === "hls" || streamKind === "direct" || streamKind === "webrtc";
 
   return (
@@ -454,46 +446,21 @@ export function LiveStreamViewer({
               </p>
             </div>
 
-            <a
-              href={mediaUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 w-full rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-purple-600/30 transition transform hover:scale-105 active:scale-95"
-            >
-              <span>Watch Live Stream</span>
-              <ExternalLink className="h-4 w-4" />
-            </a>
-          </div>
-        </div>
-      )}
-
-      {/* External overlay for WebRTC path with no media URL and no host offer */}
-      {status === "external" && !mediaUrl && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-neutral-900 via-neutral-950 to-black">
-          <div className="flex flex-col items-center gap-4 max-w-sm">
-            <div className="h-16 w-16 rounded-full bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shadow-xl">
-              <Radio className="h-8 w-8 animate-pulse" />
-            </div>
-            <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/10 border border-red-500/20 text-[10px] font-bold text-red-400 uppercase tracking-wider mb-2">
-                <Radio className="h-3 w-3 animate-pulse" /> Live
+            {externalHref ? (
+              <a
+                href={externalHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 w-full rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-purple-600/30 transition transform hover:scale-105 active:scale-95"
+              >
+                <span>Watch Live Stream</span>
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            ) : (
+              <div className="inline-flex w-full items-center justify-center rounded-xl bg-neutral-800 px-6 py-3 text-xs font-bold uppercase tracking-widest text-neutral-400">
+                Stream link unavailable
               </div>
-              <h4 className="text-base font-bold text-white capitalize">
-                {displayName}
-              </h4>
-              <p className="text-xs text-neutral-400 mt-1">
-                This broadcast is hosted on an external platform.
-              </p>
-            </div>
-            <a
-              href={`https://stripchat.com/${displayName}?tourId=${process.env.NEXT_PUBLIC_STRIPCASH_USER_ID || ""}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 w-full rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs uppercase tracking-widest shadow-lg shadow-red-600/30 transition transform hover:scale-105 active:scale-95"
-            >
-              <span>Open Live Room</span>
-              <ExternalLink className="h-4 w-4" />
-            </a>
+            )}
           </div>
         </div>
       )}
@@ -530,9 +497,9 @@ export function LiveStreamViewer({
               The live feed could not be loaded. The broadcaster may have gone offline or the stream URL is no longer valid.
             </div>
           </div>
-          {mediaUrl && (
+          {externalHref && (
             <a
-              href={mediaUrl}
+              href={externalHref}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-1 inline-flex items-center gap-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 px-4 py-2 text-xs font-bold uppercase tracking-wider text-neutral-200 transition"

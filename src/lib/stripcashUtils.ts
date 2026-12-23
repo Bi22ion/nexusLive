@@ -120,7 +120,7 @@ export function buildAffiliateUrl(model: StripcashModel): string {
   const username = model.username || model.displayName || model.name || "";
   if (!username) return "https://stripchat.com";
   const room = new URL(`https://stripchat.com/${encodeURIComponent(username)}`);
-  const userId = process.env.NEXT_PUBLIC_STRIPCASH_USER_ID;
+  const userId = process.env.NEXT_PUBLIC_STRIPCASH_USER_ID || process.env.STRIPCASH_USER_ID;
   if (userId) room.searchParams.set("tourId", userId);
   return room.toString();
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import Hls from "hls.js";
 import { Play, ExternalLink, Radio, X, AlertCircle, Loader2 } from "lucide-react";
 import type { StripcashModel } from "@/lib/modelFilters";
@@ -179,15 +180,13 @@ export function StripcashModelPlayer({
                   The live feed couldn&apos;t be loaded. You can still visit the room directly.
                 </div>
               </div>
-              <a
-                href={affiliateUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                href={`/room/${encodeURIComponent(modelUsername)}`}
                 className="inline-flex items-center gap-2 rounded-xl bg-purple-600 hover:bg-purple-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition"
               >
                 <ExternalLink className="h-4 w-4" />
                 Open Live Room
-              </a>
+              </Link>
             </div>
           )}
 

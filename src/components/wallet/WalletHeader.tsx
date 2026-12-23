@@ -19,20 +19,11 @@ export function WalletHeader() {
   const [loading, setLoading] = React.useState(true);
   const [buyOpen, setBuyOpen] = React.useState(false);
 
-  React.useEffect(() => {
-    if (!supabase) {
-      setLoading(false);
-      return;
-    }
-    let active = true;
-    (async () => {
-      const { data: auth } = await supabase.auth.getUser();
-      const uid = auth.user?.id;
-      if (!uid) {
-        if (active) {
-          setProfile(null);
-          setLoading(false);
-        }
+  const loadProfileForUser = React.useCallback(
+    async (uid: string | null) => {
+      if (!supabase || !uid) {
+        setProfile(null);
+        setLoading(false);
         return;
       }
 
@@ -42,21 +33,50 @@ export function WalletHeader() {
         .eq("id", uid)
         .single();
 
-      if (active) {
-        if (error) {
-          toast.error("Wallet failed to load");
-          setProfile(null);
-        } else {
-          setProfile(data as unknown as ProfileRow);
-        }
-        setLoading(false);
+      if (error) {
+        toast.error("Wallet failed to load");
+        setProfile(null);
+      } else {
+        setProfile(data as unknown as ProfileRow);
       }
-    })();
+      setLoading(false);
+    },
+    [supabase]
+  );
+
+  const refreshWallet = React.useCallback(async () => {
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
+    const { data: auth } = await supabase.auth.getUser();
+    await loadProfileForUser(auth.user?.id ?? null);
+  }, [loadProfileForUser, supabase]);
+
+  React.useEffect(() => {
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
+
+    void refreshWallet();
+
+    const handleWalletChanged = () => {
+      void refreshWallet();
+    };
+    window.addEventListener("nexus:wallet-changed", handleWalletChanged);
+
+    const { data: subscription } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        void loadProfileForUser(session?.user?.id ?? null);
+      }
+    );
 
     return () => {
-      active = false;
+      window.removeEventListener("nexus:wallet-changed", handleWalletChanged);
+      subscription?.subscription?.unsubscribe();
     };
-  }, [supabase]);
+  }, [loadProfileForUser, refreshWallet, supabase]);
 
   const isHost =
     profile?.role === "host" ||

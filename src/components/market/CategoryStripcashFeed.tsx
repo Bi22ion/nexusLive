@@ -2,13 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Loader2, Play, X } from "lucide-react";
+import { ChevronRight, Eye, Loader2, Play } from "lucide-react";
 import {
   clientFilterModel,
   type StripcashModel,
 } from "@/lib/modelFilters";
-import { extractModelsArray, buildAffiliateUrl } from "@/lib/stripcashUtils";
-import { StripcashModelPlayer } from "@/components/live/StripcashModelPlayer";
+import { extractModelsArray } from "@/lib/stripcashUtils";
+import { roomHref } from "@/lib/roomTypes";
 
 interface CategoryStripcashFeedProps {
   categoryName: string;
@@ -21,7 +21,6 @@ export function CategoryStripcashFeed({
 }: CategoryStripcashFeedProps) {
   const [models, setModels] = React.useState<StripcashModel[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [activePlayer, setActivePlayer] = React.useState<StripcashModel | null>(null);
 
   React.useEffect(() => {
     async function fetchModels() {
@@ -31,26 +30,21 @@ export function CategoryStripcashFeed({
         const res = await fetch(`/api/models?${query.toString()}`);
         if (!res.ok) throw new Error(`API returned ${res.status}`);
         const data = await res.json();
-        const list: StripcashModel[] = extractModelsArray(data) as StripcashModel[];
-        // Client-side fallback filter
-        const categorySlug = Object.keys(apiParams).length > 0
-          ? apiParams.tags || apiParams.isVr || apiParams.isNew || apiParams.country || ""
-          : "";
+        const list: StripcashModel[] = extractModelsArray(data);
+        const category = categoryName.toLowerCase().includes("vr")
+          ? "vr"
+          : categoryName.toLowerCase().includes("new")
+            ? "new"
+            : categoryName.toLowerCase().includes("bdsm")
+              ? "bdsm"
+              : categoryName.toLowerCase().includes("ticket")
+                ? "tickets"
+                : categoryName.toLowerCase().includes("ukrainian")
+                  ? "ukrainian"
+                  : undefined;
         const filtered = Array.isArray(list)
-          ? list.filter((m) =>
-              clientFilterModel(m, {
-                category: categoryName.toLowerCase().includes("vr")
-                  ? "vr"
-                  : categoryName.toLowerCase().includes("new")
-                    ? "new"
-                    : categoryName.toLowerCase().includes("bdsm")
-                      ? "bdsm"
-                      : categoryName.toLowerCase().includes("ticket")
-                        ? "tickets"
-                        : categoryName.toLowerCase().includes("ukrainian")
-                          ? "ukrainian"
-                          : undefined,
-              })
+          ? list.filter((model) =>
+              clientFilterModel(model, { category })
             )
           : [];
         setModels(filtered.length > 0 ? filtered : list);
@@ -62,26 +56,17 @@ export function CategoryStripcashFeed({
       }
     }
 
-    fetchModels();
+    void fetchModels();
   }, [apiParams, categoryName]);
 
   return (
     <div className="space-y-4">
-      {/* Player Modal — HLS video or safe affiliate launch overlay */}
-      {activePlayer && (
-        <StripcashModelPlayer
-          model={activePlayer}
-          affiliateUrl={buildAffiliateUrl(activePlayer)}
-          onClose={() => setActivePlayer(null)}
-        />
-      )}
-
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-bold uppercase tracking-tight text-white">
           {categoryName} Models Feed
         </h2>
         <p className="text-xs text-neutral-500">
-          Click any model card to watch live instantly
+          Open any live room to watch, chat, and tip.
         </p>
       </div>
 
@@ -90,54 +75,79 @@ export function CategoryStripcashFeed({
           <Loader2 className="h-6 w-6 animate-spin text-purple-500" />
         </div>
       ) : models.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {models.map((model, idx) => {
-            const modelUsername = model.username || model.displayName || model.name;
+            const modelUsername = model.username || model.displayName || model.name || "Live model";
             const modelPreview = model.previewUrl || model.avatar || model.imageUrl || model.thumbnailUrl;
+            const modelViewers = Number(model.viewersCount ?? model.usersCount ?? 0);
+            const modelSubject =
+              model.subject && model.subject.toLowerCase() !== "public"
+                ? model.subject
+                : "Interactive live stream";
 
             return (
-              <div
+              <article
                 key={model.id || idx}
-                className="bg-neutral-900 rounded-xl overflow-hidden border border-purple-500/20 flex flex-col"
+                className="group overflow-hidden rounded-xl border border-white/[0.07] bg-neutral-900/60 transition-colors hover:border-red-500/40"
               >
-                <div className="relative aspect-video bg-neutral-950 flex items-center justify-center overflow-hidden group">
-                  {modelPreview ? (
-                    <img
-                      src={modelPreview}
-                      alt={modelUsername}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                    />
-                  ) : (
-                    <span className="text-xs text-neutral-600">No Preview</span>
-                  )}
-                  <span className="absolute top-2 left-2 bg-red-600 text-xs px-2 py-0.5 rounded font-bold text-white animate-pulse">
-                    LIVE
-                  </span>
-                  <button
-                    onClick={() => setActivePlayer(model)}
-                    className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2 text-white font-bold text-xs uppercase tracking-wider"
-                  >
-                    <Play className="h-8 w-8 p-2 rounded-full bg-purple-600 text-white fill-white shadow-lg" />
-                  </button>
-                </div>
-                <div className="p-3 flex flex-col flex-1 justify-between">
-                  <div>
-                    <h4 className="text-white font-semibold">{modelUsername}</h4>
-                    <p className="text-xs text-neutral-400 truncate">
-                      {model.subject || "Interactive Live Stream"}
-                    </p>
-                  </div>
-                  <div className="flex justify-between items-center mt-3 pt-2 border-t border-white/5 text-xs text-neutral-500">
-                    <span>👁 {model.viewersCount || model.usersCount || 0}</span>
-                    <button
-                      onClick={() => setActivePlayer(model)}
-                      className="bg-purple-600 hover:bg-purple-500 text-white px-3 py-1 rounded-lg font-medium transition flex items-center gap-1"
+                <Link
+                  href={roomHref(modelUsername)}
+                  className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500/60"
+                >
+                  <div className="relative flex aspect-video items-center justify-center overflow-hidden bg-neutral-950">
+                    {modelPreview ? (
+                      <img
+                        src={modelPreview}
+                        alt={`${modelUsername} live preview`}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                      />
+                    ) : (
+                      <span className="text-xs text-neutral-600">No preview</span>
+                    )}
+
+                    <span className="absolute left-2 top-2 rounded-md bg-red-600 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
+                      Live
+                    </span>
+
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all duration-200 group-hover:bg-black/25 group-hover:opacity-100 group-focus-visible:bg-black/25 group-focus-visible:opacity-100"
                     >
-                      <Play className="h-3 w-3 fill-current" /> Watch Live
-                    </button>
+                      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-neutral-950 shadow-xl">
+                        <Play className="ml-0.5 h-4 w-4 fill-current" />
+                      </span>
+                    </span>
                   </div>
-                </div>
-              </div>
+
+                  <div className="flex flex-col p-3">
+                    <div className="min-w-0">
+                      <h4 className="truncate font-semibold text-white">
+                        {modelUsername}
+                      </h4>
+                      <p className="truncate text-xs text-neutral-400">
+                        {modelSubject}
+                      </p>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-2.5 text-xs text-neutral-500">
+                      <span
+                        className="inline-flex items-center gap-1.5"
+                        aria-label={`${modelViewers} viewers`}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span className="tabular-nums">
+                          {modelViewers.toLocaleString("en-US")}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-red-600/15 px-2.5 py-1.5 text-[11px] font-semibold text-red-300 transition-colors group-hover:bg-red-600 group-hover:text-white">
+                        Open room
+                        <ChevronRight className="h-3 w-3" />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              </article>
             );
           })}
         </div>

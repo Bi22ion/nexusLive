@@ -1,0 +1,124 @@
+"use client";
+
+import * as React from "react";
+import Hls from "hls.js";
+import { isHlsUrl } from "@/lib/mediaUrl";
+import { cn } from "@/lib/cn";
+
+interface HlsVideoProps {
+  src: string;
+  poster?: string | null;
+  className?: string;
+  muted?: boolean;
+  onReady?: () => void;
+  onError?: () => void;
+}
+
+export function HlsVideo({
+  src,
+  poster,
+  className,
+  muted = true,
+  onReady,
+  onError,
+}: HlsVideoProps) {
+  const videoRef = React.useRef<HTMLVideoElement>(null);
+  const onReadyRef = React.useRef(onReady);
+  const onErrorRef = React.useRef(onError);
+
+  React.useEffect(() => {
+    onReadyRef.current = onReady;
+    onErrorRef.current = onError;
+  }, [onError, onReady]);
+
+  React.useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !src) return;
+
+    let active = true;
+    let hls: Hls | null = null;
+
+    const markReady = () => {
+      if (active) onReadyRef.current?.();
+    };
+    const markError = () => {
+      if (active) onErrorRef.current?.();
+    };
+
+    video.addEventListener("playing", markReady);
+    video.addEventListener("error", markError);
+
+    if (isHlsUrl(src)) {
+      if (Hls.isSupported()) {
+        hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+        hls.loadSource(src);
+        hls.attachMedia(video);
+        let networkRetries = 0;
+        let mediaRetries = 0;
+
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          void video.play().catch(() => undefined);
+        });
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal || !active) return;
+
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
+            networkRetries += 1;
+            try {
+              hls?.startLoad();
+              return;
+            } catch {
+              // Fall through to the fallback overlay.
+            }
+          }
+
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+            mediaRetries += 1;
+            try {
+              hls?.recoverMediaError();
+              return;
+            } catch {
+              // Fall through to the fallback overlay.
+            }
+          }
+
+          markError();
+        });
+      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        video.src = src;
+        void video.play().catch(() => undefined);
+      } else {
+        markError();
+      }
+    } else {
+      video.src = src;
+      void video.play().catch(() => undefined);
+    }
+
+    return () => {
+      active = false;
+      video.removeEventListener("playing", markReady);
+      video.removeEventListener("error", markError);
+      if (hls) {
+        try {
+          hls.destroy();
+        } catch {
+          // Best-effort cleanup.
+        }
+      }
+    };
+  }, [src]);
+
+  return (
+    <video
+      ref={videoRef}
+      className={cn("h-full w-full bg-black object-cover", className)}
+      poster={poster || undefined}
+      autoPlay
+      muted={muted}
+      playsInline
+      preload="auto"
+      aria-label="Live video preview"
+    />
+  );
+}
