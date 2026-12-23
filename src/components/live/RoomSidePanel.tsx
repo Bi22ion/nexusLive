@@ -11,9 +11,11 @@ import {
 } from "lucide-react";
 import { RoomChat } from "@/components/live/RoomChat";
 import { TipBar } from "@/components/live/TipBar";
+import { BookingPanel } from "@/components/creator/BookingPanel";
 import { cn } from "@/lib/cn";
 import { toSafeHttpUrl } from "@/lib/mediaUrl";
 import type { RoomAuthState, RoomDetail } from "@/lib/roomTypes";
+import type { RoomViewerState } from "@/lib/creatorEconomyTypes";
 
 type RoomMode = "public" | "private" | "booking";
 
@@ -36,6 +38,7 @@ interface RoomSidePanelProps {
   unlocking: boolean;
   unlockError: string | null;
   onUnlock: () => void;
+  viewer: RoomViewerState;
 }
 
 export function RoomSidePanel({
@@ -46,6 +49,7 @@ export function RoomSidePanel({
   unlocking,
   unlockError,
   onUnlock,
+  viewer,
 }: RoomSidePanelProps) {
   const [mode, setMode] = React.useState<RoomMode>("public");
   const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
@@ -57,7 +61,6 @@ export function RoomSidePanel({
   const isCommunity = room.kind === "community";
   const officialUrl = toSafeHttpUrl(room.officialUrl);
   const loginUrl = `/login?next=${encodeURIComponent(room.href)}`;
-  const bookingHref = `/support/contact?topic=booking&creator=${encodeURIComponent(room.username)}`;
 
   let modeBody: React.ReactNode;
 
@@ -150,13 +153,11 @@ export function RoomSidePanel({
     );
   } else {
     modeBody = (
-      <ModeNotice icon={CalendarClock} title="Booking">
-        Contact NexusLive support to request a private slot with @
-        {room.username}. Availability is confirmed before anything is charged.
-        <Link href={bookingHref} className={SECONDARY_ACTION}>
-          Contact support
-        </Link>
-      </ModeNotice>
+      <BookingPanel
+        username={room.username}
+        href={room.href}
+        viewer={viewer}
+      />
     );
   }
 

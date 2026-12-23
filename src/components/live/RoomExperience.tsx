@@ -7,12 +7,15 @@ import { toast } from "sonner";
 import { RelatedRooms } from "@/components/live/RelatedRooms";
 import { RoomSidePanel } from "@/components/live/RoomSidePanel";
 import { RoomStage } from "@/components/live/RoomStage";
+import { RoomTabs } from "@/components/live/RoomTabs";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { RoomAuthState, RoomDetail } from "@/lib/roomTypes";
+import type { RoomMonetization } from "@/lib/creatorEconomyTypes";
 
 interface RoomExperienceProps {
   room: RoomDetail;
   related: RoomDetail[];
+  monetization: RoomMonetization;
 }
 
 function friendlyRoomError(message: string): string {
@@ -28,7 +31,11 @@ function friendlyRoomError(message: string): string {
   return message.replace(/_/g, " ");
 }
 
-export function RoomExperience({ room, related }: RoomExperienceProps) {
+export function RoomExperience({
+  room,
+  related,
+  monetization,
+}: RoomExperienceProps) {
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
   const [authState, setAuthState] = React.useState<RoomAuthState>("loading");
   const [userId, setUserId] = React.useState<string | null>(null);
@@ -185,7 +192,11 @@ export function RoomExperience({ room, related }: RoomExperienceProps) {
             onUnlock={() => void unlockPrivateRoom()}
             mounted={mounted}
           />
-          <RoomMeta room={room} />
+          <RoomTabs
+            room={room}
+            monetization={monetization}
+            about={<RoomMeta room={room} />}
+          />
         </section>
 
         <RoomSidePanel
@@ -196,6 +207,7 @@ export function RoomExperience({ room, related }: RoomExperienceProps) {
           unlocking={unlocking}
           unlockError={unlockError}
           onUnlock={() => void unlockPrivateRoom()}
+          viewer={monetization.viewer}
         />
       </div>
 
@@ -209,10 +221,7 @@ function RoomMeta({ room }: { room: RoomDetail }) {
   const image = room.avatarUrl || room.previewUrl;
 
   return (
-    <section
-      aria-label="Creator details"
-      className="rounded-2xl border border-white/10 bg-neutral-900/30 p-4"
-    >
+    <div aria-label="Creator details">
       <div className="flex items-start gap-3">
         <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-neutral-900 text-base font-bold text-neutral-500">
           {image ? (
@@ -268,6 +277,6 @@ function RoomMeta({ room }: { room: RoomDetail }) {
           ) : null}
         </div>
       </div>
-    </section>
+    </div>
   );
 }

@@ -11,12 +11,14 @@ import {
   Heart, 
   MessageSquare, 
   Gift, 
+  Gem,
   Swords,
   UserPlus,
   Lock,
   Mic,
   LogOut
 } from "lucide-react";
+import { StudioMonetizationDrawer } from "@/components/studio/StudioMonetizationDrawer";
 
 export default function CreatorStudio() {
   const [isLive, setIsLive] = React.useState(false);
@@ -38,6 +40,7 @@ export default function CreatorStudio() {
   const [speechSupported, setSpeechSupported] = React.useState(false);
   const [listening, setListening] = React.useState(false);
   const [showSettingsModal, setShowSettingsModal] = React.useState(false);
+  const [showMonetization, setShowMonetization] = React.useState(false);
   const [isHostAccount, setIsHostAccount] = React.useState(true);
   const [profileUsername, setProfileUsername] = React.useState("");
   const [profileDisplayName, setProfileDisplayName] = React.useState("");
@@ -577,6 +580,15 @@ export default function CreatorStudio() {
             </div>
             <button
               type="button"
+              onClick={() => setShowMonetization(true)}
+              aria-label="Open monetization, payout settings and booking requests"
+              className="flex items-center gap-2 rounded-xl border border-white/5 bg-neutral-900/80 px-3.5 py-2.5 text-[10px] font-black uppercase tracking-widest text-neutral-200 backdrop-blur-md transition-colors hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60"
+            >
+              <Gem className="h-4 w-4 text-red-400" />
+              <span className="hidden sm:inline">Monetization</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowSettingsModal(true)}
               className="p-3 bg-neutral-900/80 border border-white/5 rounded-xl hover:bg-neutral-800 transition-colors"
             >
@@ -952,6 +964,11 @@ export default function CreatorStudio() {
           </div>
         </div>
       )}
+
+      <StudioMonetizationDrawer
+        open={showMonetization}
+        onClose={() => setShowMonetization(false)}
+      />
     </div>
   );
 }

@@ -10,6 +10,9 @@ interface HlsVideoProps {
   poster?: string | null;
   className?: string;
   muted?: boolean;
+  controls?: boolean;
+  autoPlay?: boolean;
+  ariaLabel?: string;
   onReady?: () => void;
   onError?: () => void;
 }
@@ -19,6 +22,9 @@ export function HlsVideo({
   poster,
   className,
   muted = true,
+  controls = false,
+  autoPlay = true,
+  ariaLabel = "Live video preview",
   onReady,
   onError,
 }: HlsVideoProps) {
@@ -114,11 +120,12 @@ export function HlsVideo({
       ref={videoRef}
       className={cn("h-full w-full bg-black object-cover", className)}
       poster={poster || undefined}
-      autoPlay
+      autoPlay={autoPlay}
       muted={muted}
+      controls={controls}
       playsInline
       preload="auto"
-      aria-label="Live video preview"
+      aria-label={ariaLabel}
     />
   );
 }

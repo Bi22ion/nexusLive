@@ -3,6 +3,7 @@ import { ArrowLeft, Radio, WifiOff } from "lucide-react";
 import { RelatedRooms } from "@/components/live/RelatedRooms";
 import { RoomExperience } from "@/components/live/RoomExperience";
 import { getRoomPageData } from "@/lib/liveRooms";
+import { getRoomMonetization } from "@/lib/creatorEconomyServer";
 import { decodeRoomUsername } from "@/lib/roomTypes";
 
 export const dynamic = "force-dynamic";
@@ -57,5 +58,6 @@ export default async function RoomPage({
     );
   }
 
-  return <RoomExperience room={room} related={related} />;
+  const monetization = await getRoomMonetization(room);
+  return <RoomExperience room={room} related={related} monetization={monetization} />;
 }
