@@ -5,6 +5,10 @@ import Hls from "hls.js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Loader2, WifiOff, Play, ExternalLink, Radio, AlertCircle } from "lucide-react";
 import {
+  VideoSoundControls,
+  useVideoSound,
+} from "@/components/live/VideoSoundControls";
+import {
   isDirectVideoUrl,
   isHlsUrl,
   isWebrtcSignalUrl,
@@ -17,6 +21,7 @@ type LiveStreamViewerProps = {
   mediaUrl?: string | null;
   className?: string;
   modelUsername?: string;
+  soundControls?: boolean;
 };
 
 type ConnState = "connecting" | "live" | "reconnecting" | "offline" | "external" | "error";
@@ -39,11 +44,14 @@ export function LiveStreamViewer({
   mediaUrl,
   className = "",
   modelUsername,
+  soundControls = true,
 }: LiveStreamViewerProps) {
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const hlsRef = React.useRef<Hls | null>(null);
   const pcRef = React.useRef<RTCPeerConnection | null>(null);
+  const { soundEnabled, volume, toggleSound, changeVolume } =
+    useVideoSound(videoRef);
   const viewerIdRef = React.useRef<string>(
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
@@ -190,7 +198,12 @@ export function LiveStreamViewer({
 
       pc.ontrack = (event) => {
         if (!activeRef.current || !videoRef.current) return;
-        videoRef.current.srcObject = event.streams[0];
+        const video = videoRef.current;
+        const remoteStream = event.streams[0] ?? new MediaStream([event.track]);
+        if (video.srcObject !== remoteStream) {
+          video.srcObject = remoteStream;
+        }
+        void video.play().catch(() => undefined);
         updateStatus("live");
         reconnectAttemptsRef.current = 0;
       };
@@ -415,10 +428,18 @@ export function LiveStreamViewer({
           className="h-full w-full object-cover"
           autoPlay
           playsInline
-          muted
+          muted={!soundEnabled}
           loop
           onError={handleVideoError}
-          poster="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=1200&auto=format&fit=crop&q=80"
+        />
+      )}
+
+      {soundControls && showVideoElement && status === "live" && (
+        <VideoSoundControls
+          soundEnabled={soundEnabled}
+          volume={volume}
+          onToggleSound={toggleSound}
+          onVolumeChange={changeVolume}
         />
       )}
 

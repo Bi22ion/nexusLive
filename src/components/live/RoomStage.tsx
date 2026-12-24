@@ -15,7 +15,9 @@ import {
 import { LiveStreamViewer } from "@/components/live/LiveStreamViewer";
 import { HlsVideo } from "@/components/live/HlsVideo";
 import { useRoomSession } from "@/components/live/RoomSessionProvider";
+import { CreatorAvatar } from "@/components/market/CreatorAvatar";
 import { cn } from "@/lib/cn";
+import { resolveCreatorAvatarUrl } from "@/lib/creatorAvatar";
 import { toSafeHttpUrl } from "@/lib/mediaUrl";
 import {
   canPinRoom,
@@ -91,6 +93,7 @@ export function RoomStage({
             src={room.streamUrl as string}
             poster={room.previewUrl}
             className="relative"
+            soundControls={!locked}
             onReady={handlePreviewReady}
             onError={handlePreviewError}
           />
@@ -123,6 +126,7 @@ export function RoomStage({
           hostId={room.hostId}
           mediaUrl={room.mediaUrl}
           modelUsername={room.username}
+          soundControls={!locked}
           className={locked ? "scale-105 blur-2xl brightness-50" : ""}
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/15" />
@@ -184,17 +188,12 @@ export function RoomStage({
           />
         ) : null}
         <div className="relative flex max-w-xs flex-col items-center px-5 text-center">
-          <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-neutral-900 text-xl font-bold text-neutral-500">
-            {room.avatarUrl ? (
-              <img
-                src={room.avatarUrl}
-                alt=""
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              (room.displayName || "?").charAt(0).toUpperCase()
-            )}
-          </div>
+          <CreatorAvatar
+            src={room.avatarUrl}
+            name={room.displayName}
+            username={room.username}
+            className="h-16 w-16 rounded-2xl text-xl"
+          />
           <h2 className="mt-3 text-base font-bold text-white">
             {room.displayName} is offline
           </h2>
@@ -325,17 +324,12 @@ function ExternalRoomFallback({
       ) : null}
 
       <div className="relative flex max-w-sm flex-col items-center gap-3">
-        <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-neutral-900">
-          {room.avatarUrl || room.previewUrl ? (
-            <img
-              src={room.avatarUrl || room.previewUrl || ""}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <Radio className="h-6 w-6 text-red-400" />
-          )}
-        </div>
+        <CreatorAvatar
+          src={resolveCreatorAvatarUrl(room.avatarUrl) || room.previewUrl}
+          name={room.displayName}
+          username={room.username}
+          className="h-14 w-14 rounded-2xl text-lg"
+        />
 
         <div>
           <div className="inline-flex items-center gap-1.5 rounded-full border border-red-500/20 bg-red-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-red-300">

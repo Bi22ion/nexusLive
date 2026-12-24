@@ -1,4 +1,5 @@
 import { unstable_cache } from "next/cache";
+import { resolveCreatorAvatarUrl } from "@/lib/creatorAvatar";
 import { getPublicEnvSafe } from "@/lib/env";
 import { playableStreamUrl } from "@/lib/mediaUrl";
 import type { StripcashModel } from "@/lib/modelFilters";
@@ -78,14 +79,15 @@ function toCommunityRoom(
   const isLive = Boolean(stream && (stream.status === null || stream.status === undefined || stream.status === "live"));
   const title = stream?.title?.trim() || null;
   const description = stream?.description?.trim() || null;
+  const avatarUrl = resolveCreatorAvatarUrl(profile.avatar_url);
 
   return {
     kind: "community",
     username,
     displayName: profile.display_name?.trim() || username,
     href: roomHref(username),
-    avatarUrl: profile.avatar_url || null,
-    previewUrl: stream?.cover_image || profile.avatar_url || null,
+    avatarUrl,
+    previewUrl: stream?.cover_image || avatarUrl || null,
     title: title || (isLive ? "Live now" : null),
     description,
     category: stream?.category?.trim() || null,

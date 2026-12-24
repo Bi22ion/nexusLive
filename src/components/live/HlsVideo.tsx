@@ -4,6 +4,10 @@ import * as React from "react";
 import Hls from "hls.js";
 import { isHlsUrl } from "@/lib/mediaUrl";
 import { cn } from "@/lib/cn";
+import {
+  VideoSoundControls,
+  useVideoSound,
+} from "@/components/live/VideoSoundControls";
 
 interface HlsVideoProps {
   src: string;
@@ -12,6 +16,7 @@ interface HlsVideoProps {
   muted?: boolean;
   controls?: boolean;
   autoPlay?: boolean;
+  soundControls?: boolean;
   ariaLabel?: string;
   onReady?: () => void;
   onError?: () => void;
@@ -24,6 +29,7 @@ export function HlsVideo({
   muted = true,
   controls = false,
   autoPlay = true,
+  soundControls = false,
   ariaLabel = "Live video preview",
   onReady,
   onError,
@@ -31,6 +37,9 @@ export function HlsVideo({
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const onReadyRef = React.useRef(onReady);
   const onErrorRef = React.useRef(onError);
+  const { soundEnabled, volume, toggleSound, changeVolume } =
+    useVideoSound(videoRef);
+  const [isPlaying, setIsPlaying] = React.useState(false);
 
   React.useEffect(() => {
     onReadyRef.current = onReady;
@@ -39,13 +48,23 @@ export function HlsVideo({
 
   React.useEffect(() => {
     const video = videoRef.current;
+    if (!video) return;
+    video.muted = soundControls ? !soundEnabled : muted;
+    video.volume = volume;
+  }, [muted, soundControls, soundEnabled, volume]);
+
+  React.useEffect(() => {
+    const video = videoRef.current;
     if (!video || !src) return;
 
     let active = true;
     let hls: Hls | null = null;
+    setIsPlaying(false);
 
     const markReady = () => {
-      if (active) onReadyRef.current?.();
+      if (!active) return;
+      setIsPlaying(true);
+      onReadyRef.current?.();
     };
     const markError = () => {
       if (active) onErrorRef.current?.();
@@ -115,17 +134,33 @@ export function HlsVideo({
     };
   }, [src]);
 
-  return (
+  const videoElement = (
     <video
       ref={videoRef}
       className={cn("h-full w-full bg-black object-cover", className)}
       poster={poster || undefined}
       autoPlay={autoPlay}
-      muted={muted}
+      muted={soundControls ? !soundEnabled : muted}
       controls={controls}
       playsInline
       preload="auto"
       aria-label={ariaLabel}
     />
+  );
+
+  if (!soundControls) return videoElement;
+
+  return (
+    <div className="relative h-full w-full">
+      {videoElement}
+      {isPlaying ? (
+        <VideoSoundControls
+          soundEnabled={soundEnabled}
+          volume={volume}
+          onToggleSound={toggleSound}
+          onVolumeChange={changeVolume}
+        />
+      ) : null}
+    </div>
   );
 }

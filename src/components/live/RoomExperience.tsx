@@ -8,6 +8,8 @@ import { RelatedRooms } from "@/components/live/RelatedRooms";
 import { RoomSidePanel } from "@/components/live/RoomSidePanel";
 import { RoomStage } from "@/components/live/RoomStage";
 import { RoomTabs } from "@/components/live/RoomTabs";
+import { CreatorAvatar } from "@/components/market/CreatorAvatar";
+import { resolveCreatorAvatarUrl } from "@/lib/creatorAvatar";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { RoomAuthState, RoomDetail } from "@/lib/roomTypes";
 import type { RoomMonetization } from "@/lib/creatorEconomyTypes";
@@ -217,19 +219,19 @@ export function RoomExperience({
 }
 
 function RoomMeta({ room }: { room: RoomDetail }) {
-  const initial = (room.displayName || room.username || "?").charAt(0).toUpperCase();
-  const image = room.avatarUrl || room.previewUrl;
+  const image =
+    resolveCreatorAvatarUrl(room.avatarUrl) ||
+    (room.kind === "external" ? room.previewUrl : null);
 
   return (
     <div aria-label="Creator details">
       <div className="flex items-start gap-3">
-        <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-neutral-900 text-base font-bold text-neutral-500">
-          {image ? (
-            <img src={image} alt="" className="h-full w-full object-cover" />
-          ) : (
-            initial
-          )}
-        </div>
+        <CreatorAvatar
+          src={image}
+          name={room.displayName}
+          username={room.username}
+          className="h-12 w-12 rounded-xl text-base"
+        />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

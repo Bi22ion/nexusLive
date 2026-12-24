@@ -1,3 +1,4 @@
+import { resolveCreatorAvatarUrl } from "@/lib/creatorAvatar";
 import { clientFilterModel } from "@/lib/modelFilters";
 import { roomHref, stableRoomViewers } from "@/lib/roomTypes";
 
@@ -128,7 +129,7 @@ export function buildCommunityCreators(
       id: profile.id,
       username,
       displayName: profile.display_name?.trim() || username,
-      avatarUrl: profile.avatar_url || null,
+      avatarUrl: resolveCreatorAvatarUrl(profile.avatar_url),
       role: profile.role || "creator",
       href: roomHref(username),
       isLive,

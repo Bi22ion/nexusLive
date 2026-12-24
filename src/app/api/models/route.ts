@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
       counts: result.counts,
       total: result.total,
       hasMore: result.hasMore,
+      warming: result.warming ?? false,
       page: { limit, offset },
       diagnostic: result.diagnostic ?? null,
     },

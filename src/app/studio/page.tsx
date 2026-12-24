@@ -16,9 +16,18 @@ import {
   UserPlus,
   Lock,
   Mic,
+  MicOff,
+  Upload,
+  Loader2,
+  CheckCircle2,
   LogOut
 } from "lucide-react";
 import { StudioMonetizationDrawer } from "@/components/studio/StudioMonetizationDrawer";
+import { CreatorAvatar } from "@/components/market/CreatorAvatar";
+import {
+  isCustomCreatorAvatarUrl,
+  resolveCreatorAvatarUrl,
+} from "@/lib/creatorAvatar";
 
 export default function CreatorStudio() {
   const [isLive, setIsLive] = React.useState(false);
@@ -47,14 +56,25 @@ export default function CreatorStudio() {
   const [profileAvatarUrl, setProfileAvatarUrl] = React.useState("");
   const [profileCountry, setProfileCountry] = React.useState("");
   const [profileCity, setProfileCity] = React.useState("");
+  const [profileLoaded, setProfileLoaded] = React.useState(false);
   const [savingProfile, setSavingProfile] = React.useState(false);
+  const [avatarUploading, setAvatarUploading] = React.useState(false);
+  const [avatarError, setAvatarError] = React.useState<string | null>(null);
+  const [mediaReady, setMediaReady] = React.useState(false);
+  const [hasAudioInput, setHasAudioInput] = React.useState(false);
+  const [micMuted, setMicMuted] = React.useState(false);
+  const [micLevel, setMicLevel] = React.useState(0);
   const speechRecognitionRef = React.useRef<any>(null);
   const floatingMessages = React.useMemo(() => studioMessages.slice(-6), [studioMessages]);
+  const hasProfilePhoto = isCustomCreatorAvatarUrl(profileAvatarUrl);
   
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const localStreamRef = React.useRef<MediaStream | null>(null);
   const hostChannelRef = React.useRef<RealtimeChannel | null>(null);
   const peerConnectionsRef = React.useRef<Map<string, RTCPeerConnection>>(new Map());
+  const avatarInputRef = React.useRef<HTMLInputElement>(null);
+  const audioContextRef = React.useRef<AudioContext | null>(null);
+  const micMutedRef = React.useRef(false);
 
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -79,9 +99,10 @@ export default function CreatorStudio() {
       if (!active) return;
       setProfileUsername(profile?.username ?? "");
       setProfileDisplayName(profile?.display_name ?? "");
-      setProfileAvatarUrl(profile?.avatar_url ?? "");
+      setProfileAvatarUrl(resolveCreatorAvatarUrl(profile?.avatar_url) ?? "");
       setProfileCountry(String(user.user_metadata?.country || ""));
       setProfileCity(String(user.user_metadata?.city || ""));
+      setProfileLoaded(true);
     })();
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -119,16 +140,54 @@ export default function CreatorStudio() {
   }, []);
 
   React.useEffect(() => {
+    let active = true;
+
+    const audioConstraints: MediaTrackConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+
+    async function acquireLocalMedia(): Promise<MediaStream> {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { width: 1280, height: 720 },
+          audio: audioConstraints,
+        });
+      } catch (firstError) {
+        // Keep the camera preview alive and try the microphone on its own so a
+        // missing or denied mic never blocks the video feed.
+        const videoStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 1280, height: 720 },
+        });
+        try {
+          const audioStream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+          });
+          audioStream.getAudioTracks().forEach((track) => videoStream.addTrack(track));
+        } catch (audioError) {
+          console.warn("Microphone unavailable:", audioError ?? firstError);
+        }
+        return videoStream;
+      }
+    }
+
     async function enableCamera() {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ 
-          video: { width: 1280, height: 720 },
-          audio: true 
-        });
+        const stream = await acquireLocalMedia();
+        if (!active) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => undefined);
         }
         localStreamRef.current = stream;
+        setHasAudioInput(stream.getAudioTracks().length > 0);
+        setMicMuted(false);
+        micMutedRef.current = false;
+        setMediaReady(true);
       } catch (err) {
         console.error("Camera access denied:", err);
       }
@@ -136,6 +195,9 @@ export default function CreatorStudio() {
     enableCamera();
 
     return () => {
+      active = false;
+      setMediaReady(false);
+      setHasAudioInput(false);
       if (videoRef.current?.srcObject) {
         const tracks = (videoRef.current.srcObject as MediaStream).getTracks();
         tracks.forEach(track => track.stop());
@@ -143,6 +205,166 @@ export default function CreatorStudio() {
       localStreamRef.current = null;
     };
   }, []);
+
+  // Real-time microphone level meter so the creator can confirm their mic is live.
+  React.useEffect(() => {
+    if (!mediaReady) {
+      setMicLevel(0);
+      return;
+    }
+    const stream = localStreamRef.current;
+    const audioTrack = stream?.getAudioTracks()[0];
+    if (!stream || !audioTrack) {
+      setMicLevel(0);
+      return;
+    }
+
+    const AudioContextCtor =
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextCtor) return;
+
+    let cancelled = false;
+    const context = new AudioContextCtor();
+    audioContextRef.current = context;
+    const source = context.createMediaStreamSource(stream);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.5;
+    source.connect(analyser);
+
+    const samples = new Uint8Array(analyser.fftSize);
+    const interval = window.setInterval(() => {
+      if (cancelled) return;
+      if (micMutedRef.current) {
+        setMicLevel(0);
+        return;
+      }
+      analyser.getByteTimeDomainData(samples);
+      let sumSquares = 0;
+      for (let index = 0; index < samples.length; index += 1) {
+        const centered = (samples[index] - 128) / 128;
+        sumSquares += centered * centered;
+      }
+      const rms = Math.sqrt(sumSquares / samples.length);
+      setMicLevel(Math.min(1, Math.max(0, rms * 4)));
+    }, 100);
+
+    const resumeContext = () => {
+      if (context.state === "suspended") {
+        void context.resume().catch(() => undefined);
+      }
+    };
+    window.addEventListener("pointerdown", resumeContext);
+    resumeContext();
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener("pointerdown", resumeContext);
+      source.disconnect();
+      audioContextRef.current = null;
+      void context.close().catch(() => undefined);
+      setMicLevel(0);
+    };
+  }, [mediaReady]);
+
+  const toggleMic = React.useCallback(() => {
+    const audioTrack = localStreamRef.current?.getAudioTracks()[0];
+    if (!audioTrack) {
+      alert("No microphone was found. Allow microphone access to stream with sound.");
+      return;
+    }
+    const nextMuted = !micMutedRef.current;
+    audioTrack.enabled = !nextMuted;
+    micMutedRef.current = nextMuted;
+    setMicMuted(nextMuted);
+    if (nextMuted) setMicLevel(0);
+    if (audioContextRef.current?.state === "suspended") {
+      void audioContextRef.current.resume().catch(() => undefined);
+    }
+  }, []);
+
+  const uploadAvatarFile = React.useCallback(async (file: File) => {
+    setAvatarError(null);
+    setAvatarUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const response = await fetch("/api/creator/avatar", {
+        method: "POST",
+        body: form,
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        avatarUrl?: string;
+        error?: string;
+      };
+      if (!response.ok || !payload.avatarUrl) {
+        throw new Error(payload.error || "Could not upload your profile photo.");
+      }
+      setProfileAvatarUrl(payload.avatarUrl);
+    } catch (error) {
+      setAvatarError(
+        error instanceof Error ? error.message : "Could not upload your profile photo."
+      );
+    } finally {
+      setAvatarUploading(false);
+    }
+  }, []);
+
+  const handleAvatarFileChange = React.useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+      if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(file.type.toLowerCase())) {
+        setAvatarError("Upload a JPG, PNG or WebP photo.");
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setAvatarError("Profile photos must be 5 MB or smaller.");
+        return;
+      }
+      void uploadAvatarFile(file);
+    },
+    [uploadAvatarFile]
+  );
+
+  const captureProfilePhoto = React.useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setAvatarError("Camera preview is not ready yet.");
+      return;
+    }
+    const size = Math.min(video.videoWidth, video.videoHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 640;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      setAvatarError("Could not capture a photo from the camera.");
+      return;
+    }
+    context.drawImage(
+      video,
+      (video.videoWidth - size) / 2,
+      (video.videoHeight - size) / 2,
+      size,
+      size,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.9)
+    );
+    if (!blob) {
+      setAvatarError("Could not capture a photo from the camera.");
+      return;
+    }
+    const file = new File([blob], `camera-${Date.now()}.jpg`, { type: "image/jpeg" });
+    await uploadAvatarFile(file);
+  }, [uploadAvatarFile]);
 
   const closeHostRealtime = React.useCallback(() => {
     peerConnectionsRef.current.forEach((pc) => pc.close());
@@ -258,6 +480,28 @@ export default function CreatorStudio() {
           alert("Failed to create user profile. Please try again.");
           return;
         }
+      }
+
+      const { data: freshProfile } = await supabase
+        .from("profiles")
+        .select("username, display_name, avatar_url")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      const freshAvatar =
+        resolveCreatorAvatarUrl(freshProfile?.avatar_url) ??
+        resolveCreatorAvatarUrl(profileAvatarUrl);
+      if (freshProfile) {
+        setProfileAvatarUrl(freshAvatar ?? "");
+        if (freshProfile.username) setProfileUsername(freshProfile.username);
+        if (freshProfile.display_name) setProfileDisplayName(freshProfile.display_name);
+      }
+      if (!freshAvatar) {
+        setShowCategoryModal(false);
+        setShowSettingsModal(true);
+        setAvatarError("Upload your own profile photo to go live.");
+        alert("Add your own profile photo before going live. Use Studio settings to upload one.");
+        return;
       }
 
       const normalizedCategory = selectedCategory === "others" ? customCategory.trim() : selectedCategory;
@@ -397,7 +641,7 @@ export default function CreatorStudio() {
         id: user.id,
         username: profileUsername.trim() || user.email?.split("@")[0] || `user_${user.id.slice(0, 8)}`,
         display_name: profileDisplayName.trim() || profileUsername.trim() || user.email?.split("@")[0] || "Host",
-        avatar_url: profileAvatarUrl.trim() || null,
+        avatar_url: resolveCreatorAvatarUrl(profileAvatarUrl),
         role: "host",
       });
       if (profileError) throw profileError;
@@ -606,6 +850,39 @@ export default function CreatorStudio() {
             playsInline 
             className="w-full h-full object-cover"
           />
+
+          {profileLoaded && !hasProfilePhoto && (
+            <div
+              role="status"
+              className="absolute left-1/2 top-24 z-30 flex w-[min(92%,560px)] -translate-x-1/2 flex-wrap items-center gap-3 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-left shadow-2xl backdrop-blur-xl"
+            >
+              <CreatorAvatar
+                src={profileAvatarUrl}
+                name={profileDisplayName || profileUsername}
+                username={profileUsername}
+                className="h-10 w-10 rounded-full text-xs"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-amber-100">
+                  Upload your own profile photo to go live
+                </p>
+                <p className="text-[11px] leading-relaxed text-amber-100/70">
+                  Without a photo your channel shows a monogram badge. Add a clear picture of yourself so viewers can find you.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAvatarError(null);
+                  setShowSettingsModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-[10px] font-black uppercase tracking-wider text-white transition-colors hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                Upload photo
+              </button>
+            </div>
+          )}
           
           {!isLive && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-sm">
@@ -736,6 +1013,67 @@ export default function CreatorStudio() {
               </div>
             </div>
           )}
+
+          <div className="absolute bottom-6 left-6 z-30 flex items-center gap-3 rounded-2xl border border-white/10 bg-black/65 px-3 py-2.5 shadow-2xl backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={toggleMic}
+                aria-label={
+                  !hasAudioInput
+                    ? "No microphone detected"
+                    : micMuted
+                      ? "Unmute microphone"
+                      : "Mute microphone"
+                }
+                aria-pressed={micMuted}
+                title={hasAudioInput ? (micMuted ? "Unmute microphone" : "Mute microphone") : "No microphone detected"}
+                className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60 ${
+                  micMuted || !hasAudioInput
+                    ? "border-red-500/40 bg-red-600/20 text-red-300 hover:bg-red-600/30"
+                    : "border-white/10 bg-white/10 text-white hover:bg-white/20"
+                }`}
+              >
+                {micMuted || !hasAudioInput ? (
+                  <MicOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Mic className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+              <div className="w-36">
+                <div className="mb-1.5 flex items-center justify-between gap-2 text-[9px] font-black uppercase tracking-widest">
+                  <span
+                    className={
+                      !hasAudioInput
+                        ? "text-neutral-400"
+                        : micMuted
+                          ? "text-red-300"
+                          : "text-emerald-300"
+                    }
+                  >
+                    {!hasAudioInput ? "No microphone" : micMuted ? "Mic muted" : "Mic live"}
+                  </span>
+                  <span className="tabular-nums text-neutral-400">
+                    {Math.round((micMuted ? 0 : micLevel) * 100)}%
+                  </span>
+                </div>
+                <div
+                  role="meter"
+                  aria-label="Microphone input level"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round((micMuted ? 0 : micLevel) * 100)}
+                  className="h-2 overflow-hidden rounded-full bg-white/10"
+                >
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-lime-400 to-red-500 transition-[width] duration-100"
+                    style={{ width: `${Math.round((micMuted ? 0 : micLevel) * 100)}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-[9px] font-medium uppercase tracking-wider text-neutral-500">
+                  {hasAudioInput ? "Viewers hear your mic" : "Allow microphone access"}
+                </p>
+              </div>
+          </div>
         </div>
 
         <style jsx global>{`
@@ -820,13 +1158,69 @@ export default function CreatorStudio() {
                 placeholder="Display name"
                 className="w-full rounded-2xl border border-white/10 bg-neutral-900 px-4 py-3 text-sm text-white outline-none"
               />
-              <input
-                type="url"
-                value={profileAvatarUrl}
-                onChange={(e) => setProfileAvatarUrl(e.target.value)}
-                placeholder="Avatar URL"
-                className="w-full rounded-2xl border border-white/10 bg-neutral-900 px-4 py-3 text-sm text-white outline-none"
-              />
+              <div className="rounded-2xl border border-white/10 bg-neutral-900 p-4">
+                <div className="flex items-center gap-4">
+                  <CreatorAvatar
+                    src={profileAvatarUrl}
+                    name={profileDisplayName || profileUsername}
+                    username={profileUsername}
+                    className="h-16 w-16 rounded-2xl text-lg"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">
+                      Profile photo <span className="text-red-400">Required to go live</span>
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-neutral-500">
+                      Upload your own photo (JPG, PNG or WebP, up to 5 MB) or capture one from your camera.
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => avatarInputRef.current?.click()}
+                        disabled={avatarUploading}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-[10px] font-black uppercase tracking-wider text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {avatarUploading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        {avatarUploading ? "Uploading..." : hasProfilePhoto ? "Replace photo" : "Upload photo"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void captureProfilePhoto()}
+                        disabled={avatarUploading || !mediaReady}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-[10px] font-black uppercase tracking-wider text-neutral-200 transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                        Capture from camera
+                      </button>
+                    </div>
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      onChange={handleAvatarFileChange}
+                      aria-label="Upload profile photo"
+                    />
+                  </div>
+                </div>
+                {avatarError ? (
+                  <p
+                    role="alert"
+                    className="mt-3 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-[11px] font-semibold text-red-200"
+                  >
+                    {avatarError}
+                  </p>
+                ) : hasProfilePhoto ? (
+                  <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Your own profile photo is saved.
+                  </p>
+                ) : null}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <input
                   type="text"

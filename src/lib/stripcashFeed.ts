@@ -9,12 +9,22 @@ import {
   type ModelCategoryId,
   type ModelCategoryKey,
 } from "@/lib/modelCategories";
-import { fetchStripcashModels } from "@/lib/stripcashServer";
+import {
+  fetchStripcashModels,
+  type StripcashFetchResult,
+} from "@/lib/stripcashServer";
 
 const POOL_TTL_MS = 75_000;
 const POOL_STALE_LIMIT_MS = 10 * 60_000;
 const MAX_PAGE_SIZE = 48;
+const MAX_OFFSET = 20_000;
 const SHELF_SIZE = 4;
+
+// The upstream /models endpoint caps `limit` at 400, so the full live catalog
+// (~9k rooms) is assembled from multiple offset pages and merged by room key.
+const PRIMARY_PAGE_SIZE = 400;
+const PRIMARY_MAX_MODELS = 12_000;
+const FETCH_CONCURRENCY = 6;
 
 const SORT_BY_VIEWERS = { sortBy: "viewersCount", sortOrder: "desc" };
 
@@ -24,12 +34,13 @@ interface PoolSlice {
   isVr?: boolean;
 }
 
-// The public /models endpoint filters gender for female/couple slices only, so
-// male, trans, couples and BDSM pools come from real tag slices (men/*, trans/*,
-// couples/*, */bdsm). Every slice is normalized, deduped and classified by the
-// same category rules before it is served.
-const POOL_SLICES: PoolSlice[] = [
-  { params: { limit: "240", ...SORT_BY_VIEWERS } },
+const PRIMARY_SEED_SLICE: PoolSlice = {
+  params: { limit: String(PRIMARY_PAGE_SIZE), offset: "0", ...SORT_BY_VIEWERS },
+};
+
+// The primary /models pages carry gender/isNew/broadcastVR but no tags, so the
+// tag slices below keep the VR, BDSM and specialty category distribution.
+const SPECIAL_SLICES: PoolSlice[] = [
   { params: { limit: "48", isNew: "true", ...SORT_BY_VIEWERS } },
   { params: { limit: "24", tag: "couples/vr", ...SORT_BY_VIEWERS }, isVr: true },
   { params: { limit: "24", tag: "girls/vr-anal", ...SORT_BY_VIEWERS }, isVr: true },
@@ -48,6 +59,8 @@ const POOL_SLICES: PoolSlice[] = [
   { params: { limit: "24", tag: "trans/bdsm", ...SORT_BY_VIEWERS }, isBdsm: true },
 ];
 
+const SEED_SLICES: PoolSlice[] = [PRIMARY_SEED_SLICE, ...SPECIAL_SLICES];
+
 export interface FeedCounts extends Record<ModelCategoryKey, number> {}
 
 export interface FeedPageResult {
@@ -58,6 +71,7 @@ export interface FeedPageResult {
   counts: FeedCounts;
   total: number;
   hasMore: boolean;
+  warming?: boolean;
   error?: string;
   diagnostic?: string | null;
 }
@@ -76,6 +90,8 @@ export interface PoolSnapshot {
   counts: FeedCounts;
   builtAt: number;
   diagnostic: string | null;
+  // False while only the fast seed page is cached and the full catalog is loading.
+  complete: boolean;
 }
 
 const EMPTY_COUNTS: FeedCounts = {
@@ -122,8 +138,12 @@ function isPublicLiveRoom(model: StripcashModel): boolean {
   return true;
 }
 
+function roomKey(model: StripcashModel): string {
+  return String(model.username || model.id || "").trim().toLowerCase();
+}
+
 function mergeIntoMap(map: Map<string, StripcashModel>, incoming: StripcashModel) {
-  const key = (incoming.username || String(incoming.id ?? "")).trim().toLowerCase();
+  const key = roomKey(incoming);
   if (!key) return;
   const existing = map.get(key);
   if (!existing) {
@@ -218,41 +238,104 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-async function buildPool(): Promise<PoolSnapshot> {
-  const results = await mapWithConcurrency(POOL_SLICES, 6, (slice) =>
+interface PoolBuild {
+  map: Map<string, StripcashModel>;
+  successes: number;
+  failures: number;
+  lastDiagnostic: string | null;
+}
+
+function createBuild(): PoolBuild {
+  return {
+    map: new Map<string, StripcashModel>(),
+    successes: 0,
+    failures: 0,
+    lastDiagnostic: null,
+  };
+}
+
+function applySliceResult(build: PoolBuild, slice: PoolSlice, result: StripcashFetchResult) {
+  if (result.error) {
+    build.failures += 1;
+    build.lastDiagnostic = result.diagnostic ?? result.error;
+    return;
+  }
+  build.successes += 1;
+  for (const model of result.models) {
+    const decorated =
+      slice.isBdsm || slice.isVr
+        ? {
+            ...model,
+            ...(slice.isBdsm ? { isBdsm: true } : {}),
+            ...(slice.isVr ? { isVr: true, broadcastVR: true } : {}),
+          }
+        : model;
+    mergeIntoMap(build.map, decorated);
+  }
+}
+
+function fetchPrimaryPage(offset: number): Promise<StripcashFetchResult> {
+  return fetchStripcashModels({
+    params: {
+      limit: String(PRIMARY_PAGE_SIZE),
+      offset: String(offset),
+      ...SORT_BY_VIEWERS,
+    },
+  });
+}
+
+// Seed build: the top page plus every tagged slice so all category tabs have
+// results right away. The rest of the catalog streams into the cache after.
+async function fetchSeedBuild(): Promise<PoolBuild> {
+  const results = await mapWithConcurrency(SEED_SLICES, FETCH_CONCURRENCY, (slice) =>
     fetchStripcashModels({ params: slice.params })
   );
 
-  const map = new Map<string, StripcashModel>();
-  let succeeded = 0;
-  let lastDiagnostic: string | null = null;
+  const build = createBuild();
+  results.forEach((result, index) => applySliceResult(build, SEED_SLICES[index], result));
 
-  for (let index = 0; index < results.length; index += 1) {
-    const result = results[index];
-    const slice = POOL_SLICES[index];
-    if (result.error) {
-      lastDiagnostic = result.diagnostic ?? result.error;
-      continue;
-    }
-    succeeded += 1;
-    for (const model of result.models) {
-      const decorated =
-        slice.isBdsm || slice.isVr
-          ? {
-              ...model,
-              ...(slice.isBdsm ? { isBdsm: true } : {}),
-              ...(slice.isVr ? { isVr: true, broadcastVR: true } : {}),
-            }
-          : model;
-      mergeIntoMap(map, decorated);
-    }
+  if (build.successes === 0) {
+    throw new Error(build.lastDiagnostic || "The live models feed is temporarily unavailable.");
   }
+  return build;
+}
 
-  if (succeeded === 0) {
-    throw new Error(lastDiagnostic || "The live models feed is temporarily unavailable.");
+async function fetchRemainingCatalog(build: PoolBuild): Promise<void> {
+  let offset = PRIMARY_PAGE_SIZE;
+  while (offset < PRIMARY_MAX_MODELS) {
+    const offsets: number[] = [];
+    for (let step = 0; step < FETCH_CONCURRENCY && offset < PRIMARY_MAX_MODELS; step += 1) {
+      offsets.push(offset);
+      offset += PRIMARY_PAGE_SIZE;
+    }
+
+    const results = await Promise.all(offsets.map((value) => fetchPrimaryPage(value)));
+    let succeeded = 0;
+    let emptyPages = 0;
+    for (const result of results) {
+      if (result.error) {
+        build.failures += 1;
+        build.lastDiagnostic = result.diagnostic ?? result.error;
+        continue;
+      }
+      succeeded += 1;
+      build.successes += 1;
+      // Upstream occasionally returns a slightly short page mid-catalog, so the
+      // catalog is only treated as exhausted when a whole batch comes back empty.
+      if (result.models.length === 0) {
+        emptyPages += 1;
+        continue;
+      }
+      for (const model of result.models) {
+        mergeIntoMap(build.map, model);
+      }
+    }
+    if (succeeded > 0 && emptyPages === succeeded) return;
   }
+}
 
-  const pool = Array.from(map.values())
+function buildSnapshot(build: PoolBuild, complete: boolean): PoolSnapshot {
+  const pool = Array.from(build.map.values())
     .filter(isPublicLiveRoom)
     .sort((left, right) => viewersOf(right) - viewersOf(left));
 
@@ -260,32 +343,60 @@ async function buildPool(): Promise<PoolSnapshot> {
     pool,
     counts: categoryCounts(pool),
     builtAt: Date.now(),
-    diagnostic: succeeded < results.length ? lastDiagnostic : null,
+    diagnostic: build.failures > 0 ? build.lastDiagnostic : null,
+    complete,
   };
 }
 
 let snapshot: PoolSnapshot | null = null;
+let activeBuild: PoolBuild | null = null;
 let building: Promise<PoolSnapshot> | null = null;
+let extension: Promise<void> | null = null;
 let lastError: { message: string; diagnostic: string | null } | null = null;
 
-function refreshPool(): Promise<PoolSnapshot> {
-  if (!building) {
-    building = buildPool()
-      .then((built) => {
-        snapshot = built;
-        lastError = null;
-        return built;
+function startPoolBuild(): Promise<PoolSnapshot> {
+  if (building) return building;
+
+  building = (async () => {
+    const build = await fetchSeedBuild();
+    const seedSnapshot = buildSnapshot(build, false);
+    // A refresh keeps serving the previous complete catalog until the new full
+    // build finishes; only a cold cache exposes the seed snapshot first.
+    const previousComplete = snapshot?.complete ? snapshot : null;
+    activeBuild = build;
+    lastError = null;
+    if (!previousComplete) {
+      snapshot = seedSnapshot;
+    }
+
+    // Expand to the full multi-page catalog in the background while the seed
+    // snapshot already serves the first page of live cards.
+    const previousExtension = extension ?? Promise.resolve();
+    extension = previousExtension
+      .catch(() => undefined)
+      .then(() => fetchRemainingCatalog(build))
+      .then(() => {
+        if (activeBuild === build) {
+          snapshot = buildSnapshot(build, true);
+        }
       })
-      .catch((error: unknown) => {
-        const message =
-          error instanceof Error ? error.message : "The live models feed is temporarily unavailable.";
-        lastError = { message, diagnostic: message };
-        throw error;
-      })
+      .catch(() => undefined)
       .finally(() => {
-        building = null;
+        extension = null;
       });
-  }
+
+    return previousComplete ?? seedSnapshot;
+  })()
+    .catch((error: unknown) => {
+      const message =
+        error instanceof Error ? error.message : "The live models feed is temporarily unavailable.";
+      lastError = { message, diagnostic: message };
+      throw error;
+    })
+    .finally(() => {
+      building = null;
+    });
+
   return building;
 }
 
@@ -293,15 +404,15 @@ export async function getFeedPool(): Promise<PoolSnapshot> {
   const now = Date.now();
   if (snapshot) {
     const age = now - snapshot.builtAt;
-    if (age > POOL_TTL_MS && age < POOL_STALE_LIMIT_MS) {
-      void refreshPool().catch(() => undefined);
+    if (age < POOL_TTL_MS) return snapshot;
+    if (age < POOL_STALE_LIMIT_MS) {
+      void startPoolBuild().catch(() => undefined);
       return snapshot;
     }
-    if (age < POOL_TTL_MS) return snapshot;
   }
 
   try {
-    return await refreshPool();
+    return await startPoolBuild();
   } catch (error) {
     if (snapshot) return snapshot;
     throw error;
@@ -321,7 +432,7 @@ function buildShelves(pool: StripcashModel[]): Partial<Record<ModelCategoryKey, 
 
 export async function getFeedPage(query: FeedQuery = {}): Promise<FeedPageResult> {
   const limit = clampNumber(query.limit, 24, 1, MAX_PAGE_SIZE);
-  const offset = clampNumber(query.offset, 0, 0, 5000);
+  const offset = clampNumber(query.offset, 0, 0, MAX_OFFSET);
   const categoryId: ModelCategoryId = resolveModelCategory(query.category);
   const hasSearchFilter = Boolean(query.filter && query.value);
 
@@ -367,6 +478,7 @@ export async function getFeedPage(query: FeedQuery = {}): Promise<FeedPageResult
     counts,
     total,
     hasMore: offset + limit < total,
+    warming: !poolSnapshot.complete,
     diagnostic:
       hasSearchFilter && filteredPool.length === 0 && poolSnapshot.pool.length > 0
         ? `No models matched the selected filters (${poolSnapshot.pool.length} rooms scanned).`

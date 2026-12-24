@@ -2,20 +2,12 @@ import Link from "next/link";
 import { ArrowUpRight, Radio, Video } from "lucide-react";
 import type { CommunityCreator } from "@/lib/communityCreators";
 import { cn } from "@/lib/cn";
+import { CreatorAvatar } from "./CreatorAvatar";
 import { LiveStatusBadge } from "./LiveStatusBadge";
 
 interface CommunityCreatorsProps {
   creators: CommunityCreator[];
   loading: boolean;
-}
-
-function initialsFor(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("") || "NL";
 }
 
 function roleLabel(creator: CommunityCreator): string {
@@ -111,27 +103,19 @@ function CreatorCard({ creator }: { creator: CommunityCreator }) {
       className="group block overflow-hidden rounded-2xl border border-white/[0.07] bg-neutral-900/60 transition-colors hover:border-red-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60"
     >
       <div className="relative aspect-[4/5] overflow-hidden bg-neutral-950">
-        {creator.avatarUrl ? (
-          <img
-            src={creator.avatarUrl}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className={cn(
-              "h-full w-full object-cover transition duration-500",
-              creator.isLive
-                ? "group-hover:scale-[1.04]"
-                : "brightness-[.6] saturate-[.5] group-hover:scale-[1.02] group-hover:brightness-90 group-hover:saturate-100"
-            )}
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950 text-xl font-black text-neutral-600"
-          >
-            {initialsFor(creator.displayName)}
-          </div>
-        )}
+        <CreatorAvatar
+          src={creator.avatarUrl}
+          name={creator.displayName}
+          username={creator.username}
+          className="h-full w-full rounded-none"
+          monogramClassName="text-3xl"
+          imageClassName={cn(
+            "transition duration-500",
+            creator.isLive
+              ? "group-hover:scale-[1.04]"
+              : "brightness-[.6] saturate-[.5] group-hover:scale-[1.02] group-hover:brightness-90 group-hover:saturate-100"
+          )}
+        />
 
         <span className="absolute left-2 top-2">
           <LiveStatusBadge live={creator.isLive} />

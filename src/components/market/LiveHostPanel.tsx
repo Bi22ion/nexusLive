@@ -6,6 +6,7 @@ import { subscribeWithRetry } from "@/lib/realtime/subscribeWithRetry";
 import { toast } from "sonner";
 import { Send, Gift, Eye, MapPin } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { CreatorAvatar } from "@/components/market/CreatorAvatar";
 
 type LiveHostPanelProps = {
   stream: {
@@ -180,17 +181,12 @@ export function LiveHostPanel({ stream, hostProfile }: LiveHostPanelProps) {
       {/* Host header */}
       <div className="flex items-center gap-3 border-b border-white/5 p-4">
         <div className="relative">
-          {hostProfile.avatar_url ? (
-            <img
-              src={hostProfile.avatar_url}
-              alt={hostProfile.username}
-              className="h-11 w-11 rounded-full object-cover ring-2 ring-white/10"
-            />
-          ) : (
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-violet-600 to-cyan-500 text-sm font-bold uppercase text-white">
-              {(hostProfile.display_name || hostProfile.username || "?").charAt(0)}
-            </div>
-          )}
+          <CreatorAvatar
+            src={hostProfile.avatar_url}
+            name={hostProfile.display_name || hostProfile.username}
+            username={hostProfile.username}
+            className="h-11 w-11 rounded-full text-sm ring-2 ring-white/10"
+          />
           <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-neutral-900 bg-emerald-400" />
         </div>
         <div className="min-w-0 flex-1">

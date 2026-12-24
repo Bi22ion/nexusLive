@@ -27,6 +27,7 @@ interface FeedPayload {
   counts?: CountsState;
   total?: number;
   hasMore?: boolean;
+  warming?: boolean;
   error?: string;
   diagnostic?: string | null;
 }
@@ -109,6 +110,7 @@ export function useLiveModelsFeed({
 
   const categoryCache = React.useRef(new Map<ModelCategoryId, CategoryCacheEntry>());
   const loadingMoreRef = React.useRef(false);
+  const warmingRefreshRef = React.useRef(false);
 
   const filterParams = React.useMemo(() => {
     const params: Record<string, string> = {};
@@ -122,10 +124,12 @@ export function useLiveModelsFeed({
   React.useEffect(() => {
     categoryCache.current.clear();
     loadingMoreRef.current = false;
+    warmingRefreshRef.current = false;
   }, [filter, value, reloadKey]);
 
   React.useEffect(() => {
     const controller = new AbortController();
+    let warmingTimer: ReturnType<typeof setTimeout> | undefined;
     setInitialLoading(true);
     setInitialError(null);
     setInitialDiagnostic(null);
@@ -144,6 +148,23 @@ export function useLiveModelsFeed({
         setCounts(payload.counts ?? null);
         setAllCount(typeof payload.total === "number" ? payload.total : 0);
         setInitialDiagnostic(payload.diagnostic ?? null);
+
+        // The server answers instantly from its seed page and keeps merging the
+        // full catalog in the background; quietly refresh once it has warmed up.
+        if (payload.warming && !warmingRefreshRef.current) {
+          warmingRefreshRef.current = true;
+          warmingTimer = setTimeout(() => {
+            requestFeed(params, controller.signal)
+              .then((fresh) => {
+                if (controller.signal.aborted) return;
+                if (fresh.shelves) setShelves(fresh.shelves ?? {});
+                if (fresh.counts) setCounts(fresh.counts);
+                if (typeof fresh.total === "number") setAllCount(fresh.total);
+                setInitialDiagnostic(fresh.diagnostic ?? null);
+              })
+              .catch(() => undefined);
+          }, 4000);
+        }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -159,7 +180,10 @@ export function useLiveModelsFeed({
         if (!controller.signal.aborted) setInitialLoading(false);
       });
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (warmingTimer) clearTimeout(warmingTimer);
+    };
   }, [filterParams, reloadKey]);
 
   React.useEffect(() => {
