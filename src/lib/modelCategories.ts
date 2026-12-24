@@ -21,13 +21,19 @@ export interface ModelCategory {
   apiParams?: Record<string, string>;
 }
 
-export const MODEL_FEED_VARIANTS: Record<string, string>[] = [
-  {},
-  { isVr: "true" },
-  { isNew: "true" },
+export const MODEL_CATEGORY_IDS: ModelCategoryKey[] = [
+  "girls",
+  "couples",
+  "guys",
+  "trans",
+  "solo",
+  "vr",
+  "bdsm",
+  "new",
 ];
 
-const BDSM_TAG = /bdsm|bondage|femdom|domin|fetish|kink|mistress|latex/i;
+const BDSM_TAG = /bdsm|bondage|femdom|domin|fetish|kink|mistress|latex|pegging/i;
+const GUY_VALUES = new Set(["male", "males", "maleonly", "men", "man", "guys", "guy", "boys", "boy"]);
 
 function compactText(value: unknown): string {
   return typeof value === "string" ? value.toLowerCase().replace(/[^a-z]/g, "") : "";
@@ -43,46 +49,53 @@ export type GenderGroup = "girls" | "couples" | "guys" | "trans" | "unknown";
 
 export function classifyModelGender(model: StripcashModel): GenderGroup {
   const gender = compactText(model.gender);
+  const broadcast = compactText(model.broadcastGender);
   const tagText = modelTags(model).join(" ").toLowerCase();
-
-  if (!gender) {
-    if (tagText.includes("couple")) return "couples";
-    if (tagText.includes("trans") || tagText.includes("shemale")) return "trans";
-    return "unknown";
-  }
 
   if (
     gender.includes("malefemale") ||
-    gender.includes("couple") ||
     gender.includes("maleandfemale") ||
-    gender === "mf"
+    gender.includes("couple") ||
+    gender === "mf" ||
+    broadcast === "group" ||
+    broadcast === "couple" ||
+    broadcast === "couples" ||
+    (!gender && !broadcast && tagText.includes("couple"))
   ) {
     return "couples";
   }
+
   if (
-    gender.includes("tranny") ||
+    gender.includes("trann") ||
     gender.includes("trans") ||
     gender.includes("shemale") ||
     gender.includes("ladyboy") ||
-    gender === "ts"
+    gender === "ts" ||
+    broadcast.includes("trann") ||
+    broadcast.includes("trans")
   ) {
     return "trans";
   }
-  if (gender.includes("female") || gender.includes("woman") || gender.includes("girl")) {
-    return "girls";
-  }
-  if (
-    gender === "male" ||
-    gender === "maleonly" ||
-    gender === "men" ||
-    gender === "man" ||
-    gender === "guys" ||
-    gender === "guy" ||
-    gender === "boys" ||
-    gender === "boy"
-  ) {
+
+  if (GUY_VALUES.has(gender) || GUY_VALUES.has(broadcast)) {
     return "guys";
   }
+
+  if (
+    gender.includes("female") ||
+    gender.includes("woman") ||
+    gender.includes("girl") ||
+    broadcast === "female" ||
+    broadcast === "girl"
+  ) {
+    return "girls";
+  }
+
+  if (!gender && !broadcast) {
+    if (tagText.includes("trans") || tagText.includes("shemale")) return "trans";
+    if (tagText.includes("couple") || tagText.includes("duo")) return "couples";
+  }
+
   return "unknown";
 }
 
@@ -92,12 +105,14 @@ export const MODEL_CATEGORIES: ModelCategory[] = [
     label: "Girls",
     description: "Female performers live on camera",
     matches: (model) => classifyModelGender(model) === "girls",
+    apiParams: { gender: "female" },
   },
   {
     id: "couples",
     label: "Couples",
-    description: "Couples and duos broadcasting together",
+    description: "Couples, duos and group broadcasts",
     matches: (model) => classifyModelGender(model) === "couples",
+    apiParams: { gender: "maleFemale" },
   },
   {
     id: "guys",
@@ -114,8 +129,11 @@ export const MODEL_CATEGORIES: ModelCategory[] = [
   {
     id: "solo",
     label: "Solo",
-    description: "Independent single-performer rooms",
-    matches: (model) => classifyModelGender(model) !== "couples",
+    description: "Single-performer rooms across every gender",
+    matches: (model) => {
+      const group = classifyModelGender(model);
+      return group === "girls" || group === "guys" || group === "trans";
+    },
   },
   {
     id: "vr",
@@ -123,7 +141,11 @@ export const MODEL_CATEGORIES: ModelCategory[] = [
     description: "Immersive virtual-reality cams",
     matches: (model) =>
       Boolean(model.isVr) ||
-      modelTags(model).some((tag) => tag.toLowerCase() === "vr" || tag.toLowerCase().includes("virtual reality")),
+      Boolean(model.broadcastVR) ||
+      modelTags(model).some((tag) => {
+        const lower = tag.toLowerCase();
+        return lower === "vr" || lower.startsWith("vr-") || lower.includes("virtual reality") || lower.includes("/vr");
+      }),
     apiParams: { isVr: "true" },
   },
   {
@@ -132,7 +154,7 @@ export const MODEL_CATEGORIES: ModelCategory[] = [
     description: "Kink and fetish-friendly rooms",
     matches: (model) =>
       Boolean(model.isBdsm) || modelTags(model).some((tag) => BDSM_TAG.test(tag)),
-    apiParams: { tags: "bdsm" },
+    apiParams: { tag: "girls/latex-bdsm" },
   },
   {
     id: "new",
@@ -191,15 +213,23 @@ export function resolveModelCategory(raw?: string | null): ModelCategoryId {
     case "couple":
     case "duos":
     case "duo":
+    case "malefemale":
       return "couples";
     case "guys":
     case "guy":
     case "male":
+    case "males":
     case "men":
       return "guys";
     case "trans":
     case "transgender":
     case "ts":
+    case "tranny":
+    case "trannies":
+    case "femaletranny":
+    case "maletranny":
+    case "femaletrans":
+    case "maletrans":
       return "trans";
     case "solo":
     case "singles":

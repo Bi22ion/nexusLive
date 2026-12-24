@@ -12,14 +12,16 @@ export function Footer() {
           <Item href="/studios">Studio Partnership</Item>
         </Col>
         <Col title="Legal & Safety">
+          <Item href="/legal/terms">Terms of Service</Item>
           <Item href="/legal/privacy">Privacy Policy</Item>
           <Item href="/legal/2257">18 U.S.C. 2257 Statement</Item>
           <Item href="/legal/dmca">DMCA Policy</Item>
+          <Item href="/support/contact#report-abuse">Report Abuse / Content Removal</Item>
         </Col>
         <Col title="Help & Support">
           <Item href="/support/billing">Billing Support</Item>
           <Item href="/support/faq">Technical FAQ</Item>
-          <Item href="/support/contact">Contact</Item>
+          <Item href="/support/contact">Contact Support</Item>
         </Col>
         <Col title="NexusLive">
           <div className="text-xs leading-5 text-neutral-500">
@@ -53,4 +55,3 @@ function Item({ href, children }: { href: string; children: React.ReactNode }) {
     </Link>
   );
 }
-

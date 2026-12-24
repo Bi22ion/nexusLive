@@ -7,6 +7,7 @@ import {
   stableRoomViewers,
   type RoomDetail,
 } from "@/lib/roomTypes";
+import { getFeedPool } from "@/lib/stripcashFeed";
 import { fetchStripcashModels } from "@/lib/stripcashServer";
 import { buildAffiliateUrl } from "@/lib/stripcashUtils";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -39,10 +40,10 @@ export interface RoomPageData {
   feedUnavailable: boolean;
 }
 
-const getOnlineRoomModels = unstable_cache(
-  () => fetchStripcashModels({ limit: 100 }),
-  ["nexuslive-online-room-models-v1"],
-  { revalidate: 10 }
+const getOnlineDirectory = unstable_cache(
+  () => fetchStripcashModels({ limit: 400, path: "models/online" }),
+  ["nexuslive-online-directory-v2"],
+  { revalidate: 30 }
 );
 
 const PROFILE_COLUMNS = "id, username, display_name, avatar_url, country_code";
@@ -134,7 +135,14 @@ function toExternalRoom(model: StripcashModel): RoomDetail | null {
     displayName: model.displayName?.trim() || model.name?.trim() || username,
     href: roomHref(username),
     avatarUrl: model.avatar || null,
-    previewUrl: model.previewUrl || model.thumbnailUrl || model.imageUrl || null,
+    previewUrl:
+      model.previewUrl ||
+      model.snapshotUrl ||
+      model.widgetPreviewUrl ||
+      model.popularSnapshotUrl ||
+      model.imageUrl ||
+      model.thumbnailUrl ||
+      null,
     title,
     description: null,
     category: externalCategory(model),
@@ -253,6 +261,15 @@ async function loadCommunityRoom(
   }
 }
 
+function uniqueRooms(rooms: RoomDetail[]): RoomDetail[] {
+  const unique = new Map<string, RoomDetail>();
+  for (const room of rooms) {
+    const key = room.username.toLowerCase();
+    if (!unique.has(key)) unique.set(key, room);
+  }
+  return Array.from(unique.values());
+}
+
 export async function getRoomPageData(rawUsername: string): Promise<RoomPageData> {
   const username = rawUsername.trim();
   if (!username) {
@@ -264,36 +281,61 @@ export async function getRoomPageData(rawUsername: string): Promise<RoomPageData
     return { room: community.room, related: community.related, feedUnavailable: false };
   }
 
-  const result = await getOnlineRoomModels();
-  const rooms = result.models
-    .map(toExternalRoom)
-    .filter((room): room is RoomDetail => room !== null);
+  let poolRooms: RoomDetail[] = [];
+  try {
+    const { pool } = await getFeedPool();
+    poolRooms = pool
+      .map(toExternalRoom)
+      .filter((room): room is RoomDetail => room !== null);
+  } catch {
+    poolRooms = [];
+  }
 
-  const target = rooms.find(
+  const fromPool = poolRooms.find(
     (room) => sameHandle(room.username, username) || sameHandle(room.displayName, username)
   );
-
-  if (target) {
+  if (fromPool) {
     return {
-      room: target,
-      related: rankExternalRelated(target, rooms),
+      room: fromPool,
+      related: rankExternalRelated(fromPool, poolRooms),
       feedUnavailable: false,
     };
   }
 
-  if (result.error && rooms.length === 0) {
+  let directoryRooms: RoomDetail[] = [];
+  let directoryFailed = true;
+  try {
+    const directory = await getOnlineDirectory();
+    if (!directory.error) {
+      directoryFailed = false;
+      directoryRooms = directory.models
+        .map(toExternalRoom)
+        .filter((room): room is RoomDetail => room !== null);
+    }
+  } catch {
+    directoryFailed = true;
+  }
+
+  const fromDirectory = directoryRooms.find(
+    (room) => sameHandle(room.username, username) || sameHandle(room.displayName, username)
+  );
+  if (fromDirectory) {
+    const relatedSource = poolRooms.length > 0 ? poolRooms : directoryRooms;
+    return {
+      room: fromDirectory,
+      related: rankExternalRelated(fromDirectory, relatedSource),
+      feedUnavailable: false,
+    };
+  }
+
+  if (poolRooms.length === 0 && (directoryFailed || directoryRooms.length === 0)) {
     return { room: null, related: [], feedUnavailable: true };
   }
 
-  const unique = new Map<string, RoomDetail>();
-  for (const room of rooms) {
-    const key = room.username.toLowerCase();
-    if (!unique.has(key)) unique.set(key, room);
-  }
-
+  const relatedSource = poolRooms.length > 0 ? poolRooms : directoryRooms;
   return {
     room: null,
-    related: Array.from(unique.values()).slice(0, 8),
+    related: uniqueRooms(relatedSource).slice(0, 8),
     feedUnavailable: false,
   };
 }

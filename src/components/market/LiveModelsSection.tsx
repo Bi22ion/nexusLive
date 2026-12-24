@@ -6,47 +6,56 @@ import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-rea
 import type { StripcashModel } from "@/lib/modelFilters";
 import {
   MODEL_CATEGORIES,
-  categoryCounts,
-  filterModelsByCategory,
-  getModelCategory,
   type ModelCategory,
   type ModelCategoryId,
 } from "@/lib/modelCategories";
 import { cn } from "@/lib/cn";
 import { ModelCard } from "./ModelCard";
+import { LoadMoreSentinel, ModelSkeletonGrid, ModelSkeletonShelves } from "./FeedPrimitives";
+import type { CategoryFeedState, CountsState, ShelvesState } from "./useLiveModelsFeed";
 
 const SHELF_LIMIT = 4;
 const GRID_CLASSES = "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4";
 
 interface LiveModelsSectionProps {
-  models: StripcashModel[];
-  loading: boolean;
-  error: string | null;
-  diagnostic: string | null;
+  shelves: ShelvesState | null;
+  counts: CountsState | null;
+  allCount: number;
   activeCategory: ModelCategoryId;
   onCategoryChange: (category: ModelCategoryId) => void;
+  categoryFeed: CategoryFeedState;
+  initialLoading: boolean;
+  initialError: string | null;
+  initialDiagnostic: string | null;
   hasSearchFilter: boolean;
-  onRetry: () => void;
+  onRetryInitial: () => void;
 }
 
 export function LiveModelsSection({
-  models,
-  loading,
-  error,
-  diagnostic,
+  shelves,
+  counts,
+  allCount,
   activeCategory,
   onCategoryChange,
+  categoryFeed,
+  initialLoading,
+  initialError,
+  initialDiagnostic,
   hasSearchFilter,
-  onRetry,
+  onRetryInitial,
 }: LiveModelsSectionProps) {
-  const counts = React.useMemo(() => categoryCounts(models), [models]);
-  const category = getModelCategory(activeCategory);
-  const activeModels = React.useMemo(
-    () => filterModelsByCategory(models, activeCategory),
-    [models, activeCategory]
+  const category = activeCategory === "all" ? null : getCategory(activeCategory);
+  const displayCount = initialLoading && allCount === 0 ? null : allCount;
+  const shelfCategories = React.useMemo(
+    () =>
+      MODEL_CATEGORIES.filter((item) => item.id !== "solo")
+        .map((item) => ({
+          item,
+          models: shelves?.[item.id] ?? [],
+        }))
+        .filter((entry) => entry.models.length > 0),
+    [shelves]
   );
-  const showCounts = !loading || models.length > 0;
-  const showSkeleton = loading && models.length === 0;
 
   return (
     <section aria-labelledby="live-models-heading" className="space-y-4">
@@ -60,14 +69,14 @@ export function LiveModelsSection({
             >
               Live Models
             </h2>
-            {!showSkeleton && (
+            {displayCount !== null && (
               <span className="rounded-full border border-white/[0.08] bg-neutral-900/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
-                <span className="text-emerald-400">{models.length} live</span>
+                <span className="text-emerald-400">{displayCount.toLocaleString("en-US")} live</span>
               </span>
             )}
           </div>
           <p className="mt-1 text-xs text-neutral-500">
-            Every room on the Stripcash feed, grouped into scannable categories.
+            The Stripcash feed, grouped into scannable live categories.
           </p>
         </div>
       </div>
@@ -79,7 +88,7 @@ export function LiveModelsSection({
       >
         <CategoryPill
           label="All"
-          count={showCounts ? models.length : undefined}
+          count={displayCount ?? undefined}
           active={activeCategory === "all"}
           onClick={() => onCategoryChange("all")}
         />
@@ -87,54 +96,56 @@ export function LiveModelsSection({
           <CategoryPill
             key={item.id}
             label={item.label}
-            count={showCounts ? counts[item.id] : undefined}
+            count={counts ? counts[item.id] : undefined}
             active={activeCategory === item.id}
             onClick={() => onCategoryChange(item.id)}
           />
         ))}
       </div>
 
-      {showSkeleton ? (
-        <LoadingShelves />
-      ) : error && models.length === 0 ? (
-        <FeedErrorState
-          error={error}
-          diagnostic={diagnostic}
-          hasSearchFilter={hasSearchFilter}
-          onRetry={onRetry}
-        />
-      ) : models.length === 0 ? (
-        <EmptyFeedState
-          diagnostic={diagnostic}
-          hasSearchFilter={hasSearchFilter}
-          onRetry={onRetry}
-        />
-      ) : category ? (
-        <FocusedCategory
-          category={category}
-          models={activeModels}
-          totalModels={models.length}
-          onBack={() => onCategoryChange("all")}
-          onRetry={onRetry}
-        />
-      ) : (
-        <div className="space-y-8">
-          {MODEL_CATEGORIES.map((item) => {
-            const categoryModels = filterModelsByCategory(models, item.id);
-            if (categoryModels.length === 0) return null;
-            return (
+      {activeCategory === "all" ? (
+        initialLoading && !shelves ? (
+          <ModelSkeletonShelves rows={2} />
+        ) : initialError && !shelves ? (
+          <FeedErrorState
+            error={initialError}
+            diagnostic={initialDiagnostic}
+            hasSearchFilter={hasSearchFilter}
+            onRetry={onRetryInitial}
+          />
+        ) : shelfCategories.length === 0 ? (
+          <EmptyFeedState
+            diagnostic={initialDiagnostic}
+            hasSearchFilter={hasSearchFilter}
+            onRetry={onRetryInitial}
+          />
+        ) : (
+          <div className="space-y-8">
+            {shelfCategories.map(({ item, models }, shelfIndex) => (
               <ModelShelf
                 key={item.id}
                 category={item}
-                models={categoryModels}
+                models={models}
+                totalCount={counts?.[item.id] ?? models.length}
+                eagerFirstRow={shelfIndex === 0}
                 onSeeAll={() => onCategoryChange(item.id)}
               />
-            );
-          })}
-        </div>
-      )}
+            ))}
+          </div>
+        )
+      ) : category ? (
+        <FocusedCategory
+          category={category}
+          feed={categoryFeed}
+          onBack={() => onCategoryChange("all")}
+        />
+      ) : null}
     </section>
   );
+}
+
+function getCategory(id: ModelCategoryId): ModelCategory | null {
+  return MODEL_CATEGORIES.find((category) => category.id === id) ?? null;
 }
 
 function CategoryPill({
@@ -162,26 +173,22 @@ function CategoryPill({
     >
       {label}
       {count !== undefined && (
-        <span
-          className={cn(
-            "tabular-nums",
-            active ? "text-red-300/80" : "text-neutral-600"
-          )}
-        >
-          {count}
+        <span className={cn("tabular-nums", active ? "text-red-300/80" : "text-neutral-600")}>
+          {count.toLocaleString("en-US")}
         </span>
       )}
     </button>
   );
 }
 
-function ModelGrid({ models }: { models: StripcashModel[] }) {
+function ModelGrid({ models, eagerCount = 0 }: { models: StripcashModel[]; eagerCount?: number }) {
   return (
     <div className={GRID_CLASSES}>
       {models.map((model, index) => (
         <ModelCard
           key={model.id ?? `${model.username ?? "model"}-${index}`}
           model={model}
+          eager={index < eagerCount}
         />
       ))}
     </div>
@@ -191,10 +198,14 @@ function ModelGrid({ models }: { models: StripcashModel[] }) {
 function ModelShelf({
   category,
   models,
+  totalCount,
+  eagerFirstRow,
   onSeeAll,
 }: {
   category: ModelCategory;
   models: StripcashModel[];
+  totalCount: number;
+  eagerFirstRow: boolean;
   onSeeAll: () => void;
 }) {
   const visible = models.slice(0, SHELF_LIMIT);
@@ -205,12 +216,12 @@ function ModelShelf({
           <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-tight text-white">
             {category.label}
             <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold tabular-nums text-neutral-400">
-              {models.length}
+              {totalCount.toLocaleString("en-US")}
             </span>
           </h3>
           <p className="mt-0.5 text-[11px] text-neutral-500">{category.description}</p>
         </div>
-        {models.length > SHELF_LIMIT && (
+        {totalCount > visible.length && (
           <button
             type="button"
             onClick={onSeeAll}
@@ -221,23 +232,19 @@ function ModelShelf({
           </button>
         )}
       </div>
-      <ModelGrid models={visible} />
+      <ModelGrid models={visible} eagerCount={eagerFirstRow ? 4 : 0} />
     </div>
   );
 }
 
 function FocusedCategory({
   category,
-  models,
-  totalModels,
+  feed,
   onBack,
-  onRetry,
 }: {
   category: ModelCategory;
-  models: StripcashModel[];
-  totalModels: number;
+  feed: CategoryFeedState;
   onBack: () => void;
-  onRetry: () => void;
 }) {
   return (
     <div className="space-y-4">
@@ -246,7 +253,7 @@ function FocusedCategory({
           <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-tight text-white">
             {category.label}
             <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold tabular-nums text-neutral-400">
-              {models.length}
+              {(feed.total || feed.models.length).toLocaleString("en-US")}
             </span>
           </h3>
           <p className="mt-0.5 text-[11px] text-neutral-500">{category.description}</p>
@@ -261,9 +268,11 @@ function FocusedCategory({
         </button>
       </div>
 
-      {models.length > 0 ? (
-        <ModelGrid models={models} />
-      ) : (
+      {feed.loading && feed.models.length === 0 ? (
+        <ModelSkeletonGrid count={8} label={`Loading ${category.label} rooms`} />
+      ) : feed.error && feed.models.length === 0 ? (
+        <FocusErrorState category={category} error={feed.error} diagnostic={feed.diagnostic} onRetry={feed.onRetry} onBack={onBack} />
+      ) : feed.models.length === 0 ? (
         <div
           role="status"
           aria-live="polite"
@@ -273,9 +282,7 @@ function FocusedCategory({
             No {category.label} rooms are live right now
           </p>
           <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-neutral-500">
-            {totalModels > 0
-              ? `The feed currently has ${totalModels} live ${totalModels === 1 ? "room" : "rooms"} in other categories.`
-              : "Check back shortly when new rooms come online."}
+            Check back shortly or browse the other live categories.
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -287,7 +294,7 @@ function FocusedCategory({
             </button>
             <button
               type="button"
-              onClick={onRetry}
+              onClick={feed.onRetry}
               className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-4 py-2 text-xs font-semibold text-neutral-300 transition hover:bg-white/10 hover:text-white"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -295,28 +302,89 @@ function FocusedCategory({
             </button>
           </div>
         </div>
+      ) : (
+        <>
+          <ModelGrid models={feed.models} eagerCount={4} />
+          {feed.loadingMore && <ModelSkeletonGrid count={4} label="Loading more rooms" />}
+          {feed.error && feed.models.length > 0 && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-center gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs text-amber-200"
+            >
+              <span>{feed.error}</span>
+              <button
+                type="button"
+                onClick={feed.onLoadMore}
+                className="rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20"
+              >
+                Try again
+              </button>
+            </div>
+          )}
+          <p className="text-center text-[11px] text-neutral-500" aria-live="polite">
+            Showing {feed.models.length.toLocaleString("en-US")} of{" "}
+            {feed.total.toLocaleString("en-US")} {category.label.toLowerCase()} rooms
+          </p>
+          <LoadMoreSentinel
+            hasMore={feed.hasMore}
+            loading={feed.loadingMore}
+            onLoadMore={feed.onLoadMore}
+            label={`Load more ${category.label.toLowerCase()} rooms`}
+          />
+        </>
       )}
     </div>
   );
 }
 
-function LoadingShelves() {
+function FocusErrorState({
+  category,
+  error,
+  diagnostic,
+  onRetry,
+  onBack,
+}: {
+  category: ModelCategory;
+  error: string;
+  diagnostic: string | null;
+  onRetry: () => void;
+  onBack: () => void;
+}) {
   return (
-    <div className="space-y-8" role="status" aria-live="polite">
-      <span className="sr-only">Loading live models</span>
-      {[0, 1].map((row) => (
-        <div key={row} className="space-y-3" aria-hidden="true">
-          <div className="h-5 w-28 animate-pulse rounded bg-neutral-900 motion-reduce:animate-none" />
-          <div className={GRID_CLASSES}>
-            {Array.from({ length: SHELF_LIMIT }).map((_, index) => (
-              <div
-                key={index}
-                className="aspect-video animate-pulse rounded-xl border border-white/[0.06] bg-neutral-900/60 motion-reduce:animate-none"
-              />
-            ))}
-          </div>
-        </div>
-      ))}
+    <div
+      role="status"
+      aria-live="polite"
+      className="rounded-2xl border border-dashed border-white/[0.08] bg-neutral-900/20 px-4 py-14 text-center"
+    >
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-neutral-800">
+        <AlertCircle className="h-5 w-5 text-amber-400" aria-hidden="true" />
+      </div>
+      <p className="text-sm font-bold uppercase tracking-widest text-neutral-300">
+        Could not load {category.label} rooms
+      </p>
+      <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-neutral-500">{error}</p>
+      {diagnostic && (
+        <p className="mx-auto mt-2 max-w-xl break-words font-mono text-[11px] text-neutral-600">
+          Feed status: {diagnostic}
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-500"
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          Retry feed
+        </button>
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-4 py-2 text-xs font-semibold text-neutral-300 transition hover:bg-white/10 hover:text-white"
+        >
+          View all live models
+        </button>
+      </div>
     </div>
   );
 }

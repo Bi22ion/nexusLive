@@ -1,3 +1,4 @@
+import "server-only";
 import { normalizePhoneInput } from "@/lib/creatorEconomyTypes";
 
 // This module is imported only by server route handlers / server libraries.

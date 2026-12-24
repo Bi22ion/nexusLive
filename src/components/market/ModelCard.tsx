@@ -3,10 +3,10 @@ import { ChevronRight, Eye, Play } from "lucide-react";
 import type { StripcashModel } from "@/lib/modelFilters";
 import { roomHref } from "@/lib/roomTypes";
 import { LiveStatusBadge } from "./LiveStatusBadge";
+import { ModelPreview } from "./ModelPreview";
 
-export function ModelCard({ model }: { model: StripcashModel }) {
+export function ModelCard({ model, eager = false }: { model: StripcashModel; eager?: boolean }) {
   const modelUsername = model.username || model.displayName || model.name || "Live model";
-  const modelPreview = model.previewUrl || model.avatar || model.imageUrl || model.thumbnailUrl;
   const modelTags = Array.isArray(model.tags) ? model.tags.slice(0, 2) : [];
   const isLive = model.isLive !== false;
   const modelViewers = Number(model.viewersCount ?? model.usersCount ?? 0);
@@ -22,17 +22,12 @@ export function ModelCard({ model }: { model: StripcashModel }) {
         className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500/60"
       >
         <div className="relative flex aspect-video items-center justify-center overflow-hidden bg-neutral-950">
-          {modelPreview ? (
-            <img
-              src={modelPreview}
-              alt={`${modelUsername} live preview`}
-              loading="lazy"
-              decoding="async"
-              className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-            />
-          ) : (
-            <span className="text-xs text-neutral-600">No preview</span>
-          )}
+          <ModelPreview
+            model={model}
+            alt={`${modelUsername} live preview`}
+            eager={eager}
+            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+          />
 
           <span className="absolute left-2 top-2">
             <LiveStatusBadge live={isLive} />

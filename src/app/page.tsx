@@ -7,12 +7,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { FeaturedPkBattles } from "@/components/market/FeaturedPkBattles";
 import { CommunityCreators } from "@/components/market/CommunityCreators";
 import { LiveModelsSection } from "@/components/market/LiveModelsSection";
-import {
-  buildApiFilterParams,
-  clientFilterModel,
-  type StripcashModel,
-} from "@/lib/modelFilters";
-import { extractModelsArray } from "@/lib/stripcashUtils";
+import { useLiveModelsFeed } from "@/components/market/useLiveModelsFeed";
 import {
   buildCommunityCreators,
   communityFieldsMatchFilter,
@@ -22,12 +17,7 @@ import {
   type CommunityProfileRow,
   type CommunityStreamRow,
 } from "@/lib/communityCreators";
-import {
-  MODEL_FEED_VARIANTS,
-  mergeModelFeeds,
-  resolveModelCategory,
-  type ModelCategoryId,
-} from "@/lib/modelCategories";
+import { resolveModelCategory, type ModelCategoryId } from "@/lib/modelCategories";
 
 interface HomeProps {
   searchParams: Promise<{
@@ -35,13 +25,6 @@ interface HomeProps {
     filter?: string;
     value?: string;
   }>;
-}
-
-interface FeedVariantResult {
-  ok: boolean;
-  models: StripcashModel[];
-  error?: string;
-  diagnostic?: string | null;
 }
 
 export default function Home({ searchParams }: HomeProps) {
@@ -52,12 +35,6 @@ export default function Home({ searchParams }: HomeProps) {
   const [liveStreams, setLiveStreams] = React.useState<CommunityStreamRow[]>([]);
   const [communityCreators, setCommunityCreators] = React.useState<CommunityCreator[]>([]);
   const [communityLoading, setCommunityLoading] = React.useState(true);
-
-  const [models, setModels] = React.useState<StripcashModel[]>([]);
-  const [modelsLoading, setModelsLoading] = React.useState(true);
-  const [modelsError, setModelsError] = React.useState<string | null>(null);
-  const [modelsDiagnostic, setModelsDiagnostic] = React.useState<string | null>(null);
-  const [feedRetry, setFeedRetry] = React.useState(0);
 
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
 
@@ -86,6 +63,8 @@ export default function Home({ searchParams }: HomeProps) {
       `${url.pathname}${url.search}${url.hash}`
     );
   }, []);
+
+  const feed = useLiveModelsFeed({ activeCategory, filter, value: filterValue });
 
   const fetchCommunity = React.useCallback(async () => {
     if (!supabase) {
@@ -155,108 +134,6 @@ export default function Home({ searchParams }: HomeProps) {
     return () => clearInterval(timer);
   }, [fetchCommunity]);
 
-  // Three same-origin feed variants keep the VR and New shelves populated in the
-  // default view; the upstream online endpoint ignores gender/tag filters.
-  React.useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadModels() {
-      setModelsLoading(true);
-      setModelsError(null);
-      setModelsDiagnostic(null);
-
-      try {
-        const filterParams = buildApiFilterParams({ filter, value: filterValue });
-        const results: FeedVariantResult[] = await Promise.all(
-          MODEL_FEED_VARIANTS.map(async (variant): Promise<FeedVariantResult> => {
-            const query = new URLSearchParams({
-              limit: "100",
-              ...filterParams,
-              ...variant,
-            });
-            try {
-              const res = await fetch(`/api/models?${query.toString()}`, {
-                signal: controller.signal,
-              });
-              const data: unknown = await res.json().catch(() => ({}));
-              const payload =
-                data && typeof data === "object" ? (data as Record<string, unknown>) : {};
-              const fetched = extractModelsArray(payload);
-              if (!res.ok) {
-                return {
-                  ok: false,
-                  models: [],
-                  error:
-                    typeof payload.error === "string"
-                      ? payload.error
-                      : `Feed request failed (HTTP ${res.status})`,
-                  diagnostic:
-                    typeof payload.diagnostic === "string"
-                      ? payload.diagnostic
-                      : `HTTP ${res.status}`,
-                };
-              }
-              return {
-                ok: true,
-                models: fetched,
-                diagnostic:
-                  typeof payload.diagnostic === "string" ? payload.diagnostic : null,
-              };
-            } catch (err) {
-              return {
-                ok: false,
-                models: [],
-                error:
-                  err instanceof Error
-                    ? err.message
-                    : "Could not load the live models feed.",
-                diagnostic: "Network error while contacting the same-origin feed proxy.",
-              };
-            }
-          })
-        );
-
-        if (controller.signal.aborted) return;
-
-        const successful = results.filter((result) => result.ok);
-        const merged = mergeModelFeeds(results.map((result) => result.models));
-        const filtered = merged.filter((model) =>
-          clientFilterModel(model, { filter, value: filterValue })
-        );
-
-        if (successful.length === 0) {
-          const failure = results.find((result) => !result.ok);
-          setModels([]);
-          setModelsError(failure?.error || "Could not load the live models feed.");
-          setModelsDiagnostic(failure?.diagnostic || "Feed request failed");
-          return;
-        }
-
-        setModels(filtered);
-        setModelsDiagnostic(
-          filtered.length === 0
-            ? merged.length > 0
-              ? `No models matched the selected filters (${merged.length} returned before local filtering).`
-              : successful.find((result) => result.diagnostic)?.diagnostic ||
-                "Empty response: no matching models were returned."
-            : null
-        );
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        setModels([]);
-        setModelsError(
-          err instanceof Error ? err.message : "Could not load the live models feed."
-        );
-        setModelsDiagnostic("Network error while contacting the same-origin feed proxy.");
-      } finally {
-        if (!controller.signal.aborted) setModelsLoading(false);
-      }
-    }
-
-    loadModels();
-    return () => controller.abort();
-  }, [filter, filterValue, feedRetry]);
-
   const visibleCreators = React.useMemo(
     () =>
       communityCreators.filter((creator) =>
@@ -311,14 +188,17 @@ export default function Home({ searchParams }: HomeProps) {
       <CommunityCreators creators={visibleCreators} loading={communityLoading} />
 
       <LiveModelsSection
-        models={models}
-        loading={modelsLoading}
-        error={modelsError}
-        diagnostic={modelsDiagnostic}
+        shelves={feed.shelves}
+        counts={feed.counts}
+        allCount={feed.allCount}
         activeCategory={activeCategory}
         onCategoryChange={handleCategoryChange}
-        hasSearchFilter={hasSearchFilter}
-        onRetry={() => setFeedRetry((attempt) => attempt + 1)}
+        categoryFeed={feed.categoryFeed}
+        initialLoading={feed.initialLoading}
+        initialError={feed.initialError}
+        initialDiagnostic={feed.initialDiagnostic}
+        hasSearchFilter={feed.hasSearchFilter}
+        onRetryInitial={feed.retryInitial}
       />
 
       {pkStreams.length > 0 && (
